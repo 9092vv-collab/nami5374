@@ -24,6 +24,8 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.outlined.Delete
@@ -153,6 +155,7 @@ private fun GameScreen(id: String, onBack: () -> Unit, onSettings: () -> Unit) {
     var query by remember { mutableStateOf("") }
     var editing by remember { mutableStateOf<JSONObject?>(null) }
     var ask by remember { mutableStateOf<String?>(null) }   // delete / restore / clear
+    var promptOpen by remember { mutableStateOf(false) }
     val running = Tr.running(id)
     val entries = remember(Tr.rev, id) { Tr.entries(id).let { a -> (0 until a.length()).map { a.getJSONObject(it) } } }
     val shown = entries.filter { (filter == 0 || !it.has("t")) && (query.isBlank() || it.optString("s").contains(query, true) || it.optString("t").contains(query, true)) }
@@ -190,6 +193,14 @@ private fun GameScreen(id: String, onBack: () -> Unit, onSettings: () -> Unit) {
                     (busy ?: Tr.progress[id])?.let { Hint("$it…") }
                     Tr.error[id]?.let { e -> Text(e, fontSize = 13.sp, color = K.danger, modifier = Modifier.padding(top = 8.dp).clickable { Tr.error.remove(id) }) }
                     Hint("원본은 처음 뽑을 때 앱 안에 백업해 둬요. 적용은 늘 백업한 원본에 번역을 넣어서 써요. 번역이 일부만 돼 있어도 적용할 수 있어요.")
+
+                    Label("번역 프롬프트 (모든 게임 공통)")
+                    CardBox(onClick = { promptOpen = true }) {
+                        Column {
+                            Text(Tr.prompt().trim().lineSequence().firstOrNull().orEmpty(), fontSize = 14.sp, color = K.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            Text(if (Tr.isDefaultPrompt()) "기본값 · 눌러서 고치기 ›" else "직접 고친 프롬프트 · 눌러서 고치기 ›", fontSize = 12.sp, color = K.sub, modifier = Modifier.padding(top = 4.dp))
+                        }
+                    }
 
                     Label("용어집 (원문 = 번역, 한 줄에 하나)")
                     Field(glossary, { glossary = it; Tr.patch(id, "glossary", it) }, "예: アリス = 앨리스", Modifier.fillMaxWidth(), singleLine = false, minLines = 3)
@@ -233,6 +244,23 @@ private fun GameScreen(id: String, onBack: () -> Unit, onSettings: () -> Unit) {
             },
             confirmButton = { TextButton(onClick = { Tr.setTranslation(id, e.optString("s"), t); editing = null }) { Text("저장", color = K.accent) } },
             dismissButton = { TextButton(onClick = { editing = null }) { Text("취소", color = K.sub) } },
+            containerColor = K.bg,
+        )
+    }
+    if (promptOpen) {
+        var t by remember { mutableStateOf(Tr.prompt()) }
+        AlertDialog(
+            onDismissRequest = { promptOpen = false },
+            title = { Text("번역 프롬프트", fontSize = 17.sp) },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    Field(t, { t = it }, "AI에게 보내는 번역 지시", Modifier.fillMaxWidth(), singleLine = false, minLines = 8)
+                    Hint("뒤에 답 형식(JSON)과 이 게임의 용어집은 앱이 자동으로 붙여요. 비우거나 기본값으로 되돌리면 처음 프롬프트를 써요.")
+                    Text("기본값으로 되돌리기", fontSize = 13.sp, color = K.accent, modifier = Modifier.clickable { t = Tr.DEFAULT_PROMPT }.padding(vertical = 8.dp))
+                }
+            },
+            confirmButton = { TextButton(onClick = { Tr.setPrompt(t); promptOpen = false }) { Text("저장", color = K.accent) } },
+            dismissButton = { TextButton(onClick = { promptOpen = false }) { Text("취소", color = K.sub) } },
             containerColor = K.bg,
         )
     }

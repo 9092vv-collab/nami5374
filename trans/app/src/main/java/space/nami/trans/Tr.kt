@@ -180,14 +180,24 @@ object Tr {
     private val jobs = mutableMapOf<String, Job>()
     fun running(id: String) = jobs.containsKey(id)
 
+    /** 고칠 수 있는 번역 지시 (모든 게임 공통). 답 형식(JSON)과 용어집은 앱이 뒤에 붙임. */
+    val DEFAULT_PROMPT = """You translate text from an RPG Maker game into natural, fluent Korean (한국어).
+Keep the tone and speech style of each character. Translate names consistently.
+Rules:
+- Keep every RPG Maker control code exactly as is: \C[n] \N[n] \V[n] \P[n] \I[n] \G \{ \} \\ \$ \. \| \! \> \< \^ and any other backslash code or %1 %2 placeholders.
+- Keep line breaks. Try to keep the same number of lines; a message box fits about 4 lines.
+- Do not add notes, quotes or explanations. Translate everything; do not skip any item."""
+    private fun promptFile() = File(app.filesDir, "prompt.txt")
+    fun prompt(): String = runCatching { promptFile().readText() }.getOrNull()?.takeIf { it.isNotBlank() } ?: DEFAULT_PROMPT
+    fun isDefaultPrompt() = !promptFile().exists()
+    fun setPrompt(t: String) { if (t.isBlank() || t.trim() == DEFAULT_PROMPT.trim()) promptFile().delete() else promptFile().writeText(t); bump() }
+
+    /** 앱이 늘 붙이는 답 형식 (못 고침: 이게 없으면 번역을 다시 넣을 수 없음). */
+    const val FORMAT = "Input is a JSON array of {\"i\": number, \"t\": source}. Reply with only a JSON array of {\"i\": same number, \"t\": translation}, one for each input item."
+
     private fun system(m: JSONObject) = buildString {
-        append("You translate text from an RPG Maker game into natural, fluent Korean (한국어). ")
-        append("Keep the tone and speech style of each character. Translate names consistently.\n")
-        append("Rules:\n- Keep every RPG Maker control code exactly as is: \\C[n] \\N[n] \\V[n] \\P[n] \\I[n] \\G \\{ \\} \\\\ \\$ \\. \\| \\! \\> \\< \\^ and any other backslash code or %1 %2 placeholders.\n")
-        append("- Keep line breaks (\\n). Try to keep the same number of lines; a message box fits about 4 lines.\n")
-        append("- Do not add notes, quotes or explanations. Translate everything; do not skip any item.\n")
-        append("Input is a JSON array of {\"i\": number, \"t\": source}. Reply with only a JSON array of {\"i\": same number, \"t\": Korean translation}, one for each input item.\n")
-        m.optString("glossary").trim().takeIf { it.isNotEmpty() }?.let { append("\nGlossary (source = Korean), always use these:\n").append(it).append('\n') }
+        append(prompt().trim()).append("\n\n").append(FORMAT).append('\n')
+        m.optString("glossary").trim().takeIf { it.isNotEmpty() }?.let { append("\nGlossary (source = translation), always use these:\n").append(it).append('\n') }
     }
 
     private fun jsonPart(text: String): JSONArray {
