@@ -90,6 +90,20 @@ object ImageGenStore {
         if (folderId != null) put("folderId", JsonPrimitive(folderId))
     }
 
+    private val BASE_NAMES = setOf("헤어스타일", "얼굴", "가슴크기", "상반신(탈의)", "하반신(탈의)", "보지", "기타", "배제태그", "삽입전", "삽입후")
+    /**
+     * 기본 블록(잠금): 성별·헤어·얼굴·가슴크기·탈의 상/하·보지·기타·배제·삽입 전/후, 상/하반신 슬롯, 기본의상 폴더와 그 안의 상의·하의.
+     * 태그(text)만 고칠 수 있고 이름·종류·폴더·삭제는 막힘.
+     */
+    fun isBase(blocks: List<JsonObject>, b: JsonObject): Boolean {
+        fun n(x: JsonObject) = x.s("name").filterNot { it.isWhitespace() }
+        if (isSlot(b)) return true
+        if (b.s("type") == "folder") return n(b) == "기본의상"
+        val f = b.sOrNull("folderId")
+        if (f != null) return blocks.firstOrNull { it.s("id") == f }?.let { n(it) == "기본의상" } == true && (n(b) == "상의" || n(b) == "하의")
+        return n(b).startsWith("성별") || n(b) in BASE_NAMES
+    }
+
     /** 새 캐릭터 기본 구성 (내장 템플릿 여캐와 같음): 성별:여 → 헤어 → 얼굴 → 가슴크기 → 상/하반신 슬롯 → 탈의 상/하 → 보지 → 기타 → 배제 + [기본의상: 상의·하의]. */
     fun newCharacter(name: String): JsonObject {
         fun fixed(n: String, t: String, free: Boolean = false) = block(n, "prompt").with("text" to JsonPrimitive(t), "keep" to JsonPrimitive(true), "free" to JsonPrimitive(free))
@@ -946,7 +960,7 @@ object ImageGenStore {
             }
             for (b in tb) {
                 val m = sb.firstOrNull { key(it) == key(b) && (it.s("type") == "folder") == (b.s("type") == "folder") && it.s("id") !in used }
-                if (m != null) { used.add(m.s("id")); out.add(if (b.s("type") == "folder") b else b.with("name" to JsonPrimitive(m.s("name")), "text" to JsonPrimitive(m.s("text")), "type" to JsonPrimitive(if (isSlot(b)) "slot" else m.s("type").ifBlank { "prompt" }))) }
+                if (m != null) { used.add(m.s("id")); out.add(if (b.s("type") == "folder") b else b.with("name" to JsonPrimitive(if (isBase(tb, b)) b.s("name") else m.s("name")), "text" to JsonPrimitive(m.s("text")), "type" to JsonPrimitive(if (isSlot(b)) "slot" else m.s("type").ifBlank { "prompt" }))) }
                 // src에 없는 블록·폴더는 지움
             }
             for (b in sb) {

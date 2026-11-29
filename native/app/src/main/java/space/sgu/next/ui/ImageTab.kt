@@ -578,6 +578,7 @@ private fun BlockDialog(cid: String, charId: String, b0: JsonObject, folders: Li
     // 저장소의 최신 블록을 읽어서 고른 값(종류·폴더·보존)이 바로 보이게
     val b = remember(ImageGenStore.version) { ImageGenStore.character(ImageGenStore.load(cid), charId)?.arr("blocks")?.firstOrNull { it.s("id") == id } } ?: b0
     val isFolder = b.s("type") == "folder"
+    val base = remember(ImageGenStore.version) { ImageGenStore.character(ImageGenStore.load(cid), charId)?.arr("blocks")?.let { ImageGenStore.isBase(it, b) } ?: false }
     var name by remember(id) { mutableStateOf(b.s("name")) }
     fun patch(vararg pairs: Pair<String, kotlinx.serialization.json.JsonElement>) =
         ImageGenStore.patchBlocks(cid, charId) { l -> val i = l.indexOfFirst { it.s("id") == id }; if (i >= 0) l[i] = l[i].with(*pairs) }
@@ -602,12 +603,13 @@ private fun BlockDialog(cid: String, charId: String, b0: JsonObject, folders: Li
         l.add(if (last >= 0) last + 1 else l.size, item)
     }
     AlertDialog(
-        onDismissRequest = { patch("name" to JsonPrimitive(name)); onDismiss() },
+        onDismissRequest = { if (!base) patch("name" to JsonPrimitive(name)); onDismiss() },
         title = { Text(if (isFolder) "폴더 편집" else "블록 편집") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
-                OutlinedTextField(name, { name = it }, label = { Text("이름") }, singleLine = true, shape = RoundedCornerShape(14.dp))
-                if (!isFolder) {
+                OutlinedTextField(name, { name = it }, label = { Text("이름") }, singleLine = true, shape = RoundedCornerShape(14.dp), enabled = !base)
+                if (base) Hint(if (isFolder) "기본의상 폴더는 지우거나 이름을 바꿀 수 없어요. 안의 상의·하의 태그만 고칠 수 있어요." else "기본 블록이라 태그만 고칠 수 있어요. 블록을 누르면 태그 편집이 열려요.")
+                if (!isFolder && !base) {
                     FieldLabel("종류")
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         PillChip("프롬프트", b.s("type") == "prompt") { patch("type" to JsonPrimitive("prompt")) }
@@ -636,8 +638,8 @@ private fun BlockDialog(cid: String, charId: String, b0: JsonObject, folders: Li
                 }
             }
         },
-        confirmButton = { TextButton(onClick = { patch("name" to JsonPrimitive(name)); onDismiss() }) { Text("완료", color = Sgu.Ink) } },
-        dismissButton = {
+        confirmButton = { TextButton(onClick = { if (!base) patch("name" to JsonPrimitive(name)); onDismiss() }) { Text("완료", color = Sgu.Ink) } },
+        dismissButton = if (base) null else ({
             TextButton(onClick = {
                 ImageGenStore.patchBlocks(cid, charId) { l ->
                     l.removeAll { it.s("id") == id }
@@ -646,7 +648,7 @@ private fun BlockDialog(cid: String, charId: String, b0: JsonObject, folders: Li
                 }
                 onDismiss()
             }) { Text(if (isFolder) "폴더 삭제 (블록은 유지)" else "블록 삭제", color = Sgu.Danger) }
-        },
+        }),
         containerColor = Sgu.Card,
     )
 }

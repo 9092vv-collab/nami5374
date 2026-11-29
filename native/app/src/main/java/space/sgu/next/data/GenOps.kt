@@ -330,7 +330,8 @@ object GenOps {
                     }
                     "update_block" -> {
                         val b = c.arr("blocks").firstOrNull { it.s("id") == str(h["blockId"]) } ?: error("블록 없음")
-                        val nb = block(h, b, c.arr("blocks"))
+                        // 기본 블록·기본의상은 태그(text)만 바뀜
+                        val nb = block(h, b, c.arr("blocks")).let { x -> if (ImageGenStore.isBase(c.arr("blocks"), b)) b.with("text" to (x["text"] ?: JsonPrimitive(b.s("text")))) else x }
                         var out = with(c.withList("blocks", c.arr("blocks").map { if (it.s("id") == b.s("id")) nb else it }))
                         // 프리셋에서 켜져 있던 블록을 폴더로 옮기면 그 폴더도 켬 (안 그러면 프리셋에서 조용히 빠짐)
                         nb.sOrNull("folderId")?.takeIf { it != b.sOrNull("folderId") }?.let { f ->
@@ -343,6 +344,7 @@ object GenOps {
                     }
                     "remove_block" -> {
                         val b = c.arr("blocks").firstOrNull { it.s("id") == str(h["blockId"]) } ?: error("블록 없음")
+                        if (ImageGenStore.isBase(c.arr("blocks"), b)) error("기본 블록은 지울 수 없음 (태그만 수정 가능): ${b.s("name")}")
                         // 폴더를 지우면 안의 블록은 남기고 폴더 밖으로 꺼냄
                         val out = with(c.withList("blocks", c.arr("blocks").filter { it.s("id") != b.s("id") }.map { if (it.sOrNull("folderId") == b.s("id")) JsonObject(it - "folderId") else it }))
                         Result(out.withList("presets", presets.map { p -> p.withList("chars", p.arr("chars").map { pc ->
