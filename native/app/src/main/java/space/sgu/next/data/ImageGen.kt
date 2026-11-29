@@ -90,10 +90,19 @@ object ImageGenStore {
         if (folderId != null) put("folderId", JsonPrimitive(folderId))
     }
 
-    fun newCharacter(name: String): JsonObject = buildJsonObject {
-        put("id", JsonPrimitive(newId("gc"))); put("name", JsonPrimitive(name)); put("size", size())
-        put("freePrompt", JsonPrimitive("")); put("freeNegative", JsonPrimitive(""))
-        put("blocks", JsonArray(listOf("성별", "헤어스타일", "얼굴", "상의", "하의").map { block(it, "prompt") } + block("배제 태그", "negative")))
+    /** 새 캐릭터 기본 구성 (내장 템플릿 여캐와 같음): 성별:여 → 헤어 → 얼굴 → 가슴크기 → 상/하반신 슬롯 → 탈의 상/하 → 보지 → 기타 → 배제 + [기본의상: 상의·하의]. */
+    fun newCharacter(name: String): JsonObject {
+        fun fixed(n: String, t: String, free: Boolean = false) = block(n, "prompt").with("text" to JsonPrimitive(t), "keep" to JsonPrimitive(true), "free" to JsonPrimitive(free))
+        val blocks = listOf(fixed("성별:여", "girl", free = true)) +
+            listOf("헤어스타일", "얼굴", "가슴크기", "상반신", "하반신").map { block(it, "prompt") } +
+            listOf(fixed("상반신(탈의)", "2.0::topless::, nipples"), fixed("하반신(탈의)", "2.0::bottomless::"), fixed("보지", "1.2::pussy, clit, labia::"),
+                block("기타", "prompt"), block("배제 태그", "negative"))
+        val c = buildJsonObject {
+            put("id", JsonPrimitive(newId("gc"))); put("name", JsonPrimitive(name)); put("size", size())
+            put("freePrompt", JsonPrimitive("")); put("freeNegative", JsonPrimitive(""))
+            put("blocks", JsonArray(blocks))
+        }
+        return outfitChar(c).first   // 상반신·하반신 → 슬롯, 기본의상 폴더(상의·하의) 생성
     }
 
     fun newPreset(name: String, character: JsonObject?): JsonObject = buildJsonObject {

@@ -288,6 +288,7 @@ object TemplateLibrary : JsonLibrary("image-templates.json", "lib") {
     override fun fixUp(list: List<JsonObject>): List<JsonObject> {
         // 내장(SGU 원작 4종)은 늘 앱에 든 최신 데이터로; 예전 이름("기본 템플릿", "에셋 프리셋 63종")은 원작 이름으로
         val l = list.map {
+            if (it.s("id") == EMPTY_ID) return@map it.with("data" to emptyData.with("name" to JsonPrimitive(it.s("name"))))   // 기본 템플릿도 늘 최신 구성으로
             val d = Templates.builtin(it.s("id")) ?: return@map it
             val name = if (it.s("name") == Templates.DEFAULT_LABEL || it.s("name") == FULL_LABEL) d.s("name") else it.s("name")
             it.with("name" to JsonPrimitive(name), "data" to d.with("name" to JsonPrimitive(name)))
