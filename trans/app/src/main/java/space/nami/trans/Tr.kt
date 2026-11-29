@@ -212,10 +212,22 @@ object Tr {
                 for (b in batches) {
                     if (!isActive) break
                     progress[id] = "번역 중 $done / ${todo.size}"
+                    TransService.update(app, "${m.optString("name")} · $done / ${todo.size}")
                     val input = JSONArray().apply { b.forEachIndexed { i, s -> put(JSONObject().put("i", i).put("t", s)) } }
                     val msgs = JSONArray().put(JSONObject().put("role", "user").put("content", input.toString()))
-                    val turn = Api.turn(system(m), null, msgs, Api.Live(), json = true)
-                    val text = buildString { for (k in 0 until turn.blocks.length()) turn.blocks.getJSONObject(k).let { if (it.optString("type") == "text") append(it.optString("text")) } }
+                    // 끊기면 3번까지 다시 (5초·15초·30초 뒤)
+                    var turn: Api.Turn? = null
+                    for (attempt in 0..3) {
+                        try { turn = Api.turn(system(m), null, msgs, Api.Live(), json = true); break }
+                        catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                        catch (e: Exception) {
+                            if (attempt == 3) throw e
+                            progress[id] = "끊겨서 다시 시도 (${attempt + 1}/3) · $done / ${todo.size}"
+                            kotlinx.coroutines.delay(listOf(5_000L, 15_000L, 30_000L)[attempt])
+                        }
+                    }
+                    val reply = turn!!
+                    val text = buildString { for (k in 0 until reply.blocks.length()) reply.blocks.getJSONObject(k).let { if (it.optString("type") == "text") append(it.optString("text")) } }
                     val out = jsonPart(text)
                     val got = HashMap<Int, String>()
                     for (k in 0 until out.length()) out.optJSONObject(k)?.let { o -> o.optString("t").takeIf { it.isNotEmpty() }?.let { got[o.optInt("i", -1)] = it } }
@@ -231,7 +243,7 @@ object Tr {
             } catch (e: kotlinx.coroutines.CancellationException) {
             } catch (e: Throwable) {
                 error[id] = e.message ?: "번역 실패"
-            } finally { progress.remove(id); jobs.remove(id); bump() }
+            } finally { progress.remove(id); jobs.remove(id); bump(); if (jobs.isEmpty()) TransService.stop(app) }
         }
     }
     fun stop(id: String) { jobs[id]?.cancel() }
