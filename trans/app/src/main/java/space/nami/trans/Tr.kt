@@ -206,6 +206,31 @@ Rules:
         return JSONArray(if (a >= 0 && b > a) t.substring(a, b + 1) else t)
     }
 
+    /** 한 묶음 번역 요청 → (묶음 안 번호 → 번역). 실패하면 예외. */
+    private suspend fun ask(m: JSONObject, b: List<String>): Map<Int, String> {
+        val input = JSONArray().apply { b.forEachIndexed { i, s -> put(JSONObject().put("i", i).put("t", s)) } }
+        val msgs = JSONArray().put(JSONObject().put("role", "user").put("content", input.toString()))
+        val reply = Api.turn(system(m), null, msgs, Api.Live(), json = true)
+        val text = buildString { for (k in 0 until reply.blocks.length()) reply.blocks.getJSONObject(k).let { if (it.optString("type") == "text") append(it.optString("text")) } }
+        val out = jsonPart(text)
+        val got = HashMap<Int, String>()
+        for (k in 0 until out.length()) out.optJSONObject(k)?.let { o -> o.optString("t").takeIf { it.isNotEmpty() }?.let { got[o.optInt("i", -1)] = it } }
+        return got
+    }
+
+    /** 번역 저장 (got: 원문 → 번역) + 건너뛴 원문 표시 (skip: 원문 → 이유). */
+    private suspend fun store(id: String, got: Map<String, String>, skip: Map<String, String>) = withContext(Dispatchers.IO) {
+        val a = entries(id)
+        for (k in 0 until a.length()) a.getJSONObject(k).let { o ->
+            val src = o.getString("s")
+            got[src]?.let { o.put("t", it); o.remove("x") }
+            skip[src]?.let { if (!o.has("t")) o.put("x", it) }
+        }
+        saveEntries(id, a)
+    }
+
+    fun skipped(id: String): Int { val a = entries(id); var n = 0; for (i in 0 until a.length()) if (a.getJSONObject(i).let { it.has("x") && !it.has("t") }) n++; return n }
+
     fun start(id: String, onlyMissing: Boolean = true) {
         if (running(id)) return
         error.remove(id)
@@ -214,42 +239,47 @@ Rules:
                 val m = meta(id) ?: return@launch
                 val all = withContext(Dispatchers.IO) { entries(id) }
                 val todo = (0 until all.length()).map { all.getJSONObject(it) }.filter { !onlyMissing || !it.has("t") }.map { it.getString("s") }
-                var done = 0
+                var done = 0; var skippedNow = 0; var deadRun = 0
                 // 30개 또는 약 6000자씩 묶어서
                 val batches = mutableListOf<List<String>>(); var cur = mutableListOf<String>(); var len = 0
                 todo.forEach { s -> if (cur.isNotEmpty() && (cur.size >= 30 || len + s.length > 6000)) { batches.add(cur); cur = mutableListOf(); len = 0 }; cur.add(s); len += s.length }
                 if (cur.isNotEmpty()) batches.add(cur)
-                for (b in batches) {
-                    if (!isActive) break
-                    progress[id] = "번역 중 $done / ${todo.size}"
-                    TransService.update(app, "${m.optString("name")} · $done / ${todo.size}")
-                    val input = JSONArray().apply { b.forEachIndexed { i, s -> put(JSONObject().put("i", i).put("t", s)) } }
-                    val msgs = JSONArray().put(JSONObject().put("role", "user").put("content", input.toString()))
-                    // 끊기면 3번까지 다시 (5초·15초·30초 뒤)
-                    var turn: Api.Turn? = null
-                    for (attempt in 0..3) {
-                        try { turn = Api.turn(system(m), null, msgs, Api.Live(), json = true); break }
-                        catch (e: kotlinx.coroutines.CancellationException) { throw e }
-                        catch (e: Exception) {
-                            if (attempt == 3) throw e
-                            progress[id] = "끊겨서 다시 시도 (${attempt + 1}/3) · $done / ${todo.size}"
-                            kotlinx.coroutines.delay(listOf(5_000L, 15_000L, 30_000L)[attempt])
+
+                /** 묶음 번역. 끝까지 실패하면 반으로 쪼개 다시 → 한 줄도 안 되면 건너뜀 표시 (나중에 다시). 번역된 수. */
+                suspend fun run(b: List<String>, retries: Int): Int {
+                    var last: Exception? = null
+                    for (attempt in 0..retries) {
+                        try {
+                            val got = ask(m, b)
+                            val map = HashMap<String, String>(); b.forEachIndexed { i, s -> got[i]?.let { map[s] = it } }
+                            val miss = b.filter { it !in map }.associateWith { "답에서 빠짐" }
+                            store(id, map, miss); skippedNow += miss.size
+                            return map.size
+                        } catch (e: kotlinx.coroutines.CancellationException) { throw e
+                        } catch (e: Exception) {
+                            last = e
+                            if (attempt < retries) {
+                                progress[id] = "끊겨서 다시 시도 (${attempt + 1}/$retries) · $done / ${todo.size}"
+                                kotlinx.coroutines.delay(listOf(5_000L, 15_000L, 30_000L)[attempt.coerceAtMost(2)])
+                            }
                         }
                     }
-                    val reply = turn!!
-                    val text = buildString { for (k in 0 until reply.blocks.length()) reply.blocks.getJSONObject(k).let { if (it.optString("type") == "text") append(it.optString("text")) } }
-                    val out = jsonPart(text)
-                    val got = HashMap<Int, String>()
-                    for (k in 0 until out.length()) out.optJSONObject(k)?.let { o -> o.optString("t").takeIf { it.isNotEmpty() }?.let { got[o.optInt("i", -1)] = it } }
-                    withContext(Dispatchers.IO) {
-                        val a = entries(id)
-                        val idx = HashMap<String, JSONObject>(); for (k in 0 until a.length()) a.getJSONObject(k).let { idx[it.getString("s")] = it }
-                        b.forEachIndexed { i, s -> got[i]?.let { t -> idx[s]?.put("t", t) } }
-                        saveEntries(id, a)
-                    }
+                    if (b.size > 1) { val h = b.size / 2; return run(b.subList(0, h), 1) + run(b.subList(h, b.size), 1) }
+                    store(id, emptyMap(), mapOf(b[0] to (last?.message ?: "실패").take(120))); skippedNow++
+                    return 0
+                }
+
+                for (b in batches) {
+                    if (!isActive) break
+                    progress[id] = "번역 중 $done / ${todo.size}" + if (skippedNow > 0) " · 건너뜀 $skippedNow" else ""
+                    TransService.update(app, "${m.optString("name")} · $done / ${todo.size}")
+                    val ok = run(b, 3)
+                    // 연달아 3묶음이 통째로 실패하면 (키·연결 문제 등) 멈춤
+                    deadRun = if (ok == 0) deadRun + 1 else 0
+                    if (deadRun >= 3) throw ApiError("연달아 3묶음이 실패해서 멈췄어요. API 설정이나 연결을 확인해 주세요. 마지막 이유: " + (entries(id).let { a -> (0 until a.length()).map { a.getJSONObject(it) }.lastOrNull { it.has("x") }?.optString("x") } ?: ""))
                     done += b.size
                 }
-                progress.remove(id)
+                if (skippedNow > 0) error[id] = "건너뛴 문장 ${skippedNow}개 · '미번역'에서 볼 수 있고, 번역 시작을 다시 누르면 다시 시도해요."
             } catch (e: kotlinx.coroutines.CancellationException) {
             } catch (e: Throwable) {
                 error[id] = e.message ?: "번역 실패"

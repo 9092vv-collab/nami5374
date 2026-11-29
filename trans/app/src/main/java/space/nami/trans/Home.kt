@@ -151,14 +151,14 @@ private fun GameScreen(id: String, onBack: () -> Unit, onSettings: () -> Unit) {
     BackHandler(onBack = onBack)
     var busy by remember { mutableStateOf<String?>(null) }
     var glossary by remember(id) { mutableStateOf(g.optString("glossary")) }
-    var filter by remember { mutableStateOf(0) }   // 0 전체 · 1 미번역
+    var filter by remember { mutableStateOf(0) }   // 0 전체 · 1 미번역 · 2 건너뜀
     var query by remember { mutableStateOf("") }
     var editing by remember { mutableStateOf<JSONObject?>(null) }
     var ask by remember { mutableStateOf<String?>(null) }   // delete / restore / clear
     var promptOpen by remember { mutableStateOf(false) }
     val running = Tr.running(id)
     val entries = remember(Tr.rev, id) { Tr.entries(id).let { a -> (0 until a.length()).map { a.getJSONObject(it) } } }
-    val shown = entries.filter { (filter == 0 || !it.has("t")) && (query.isBlank() || it.optString("s").contains(query, true) || it.optString("t").contains(query, true)) }
+    val shown = entries.filter { (filter == 0 || (filter == 1 && !it.has("t")) || (filter == 2 && !it.has("t") && it.has("x"))) && (query.isBlank() || it.optString("s").contains(query, true) || it.optString("t").contains(query, true)) }
 
     fun task(label: String, block: suspend () -> String) {
         busy = label
@@ -208,7 +208,7 @@ private fun GameScreen(id: String, onBack: () -> Unit, onSettings: () -> Unit) {
 
                     Label("검수 (${entries.count { it.has("t") }} / ${entries.size})")
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Seg(listOf("전체", "미번역"), filter) { filter = it }
+                        Seg(listOf("전체", "미번역", "건너뜀"), filter) { filter = it }
                         Spacer(Modifier.weight(1f))
                         if (entries.any { it.has("t") }) Text("번역 전부 지우기", fontSize = 13.sp, color = K.danger, modifier = Modifier.clickable { ask = "clear" }.padding(6.dp))
                     }
@@ -221,6 +221,7 @@ private fun GameScreen(id: String, onBack: () -> Unit, onSettings: () -> Unit) {
                         Text("${e.optString("k")} · ${e.optString("w")}", fontSize = 11.sp, color = K.sub)
                         Text(e.optString("s"), fontSize = 14.sp, color = K.sub, modifier = Modifier.padding(top = 2.dp))
                         Text(if (e.has("t")) e.optString("t") else "(아직 번역 안 됨)", fontSize = 15.sp, color = if (e.has("t")) K.text else K.line, modifier = Modifier.padding(top = 4.dp))
+                        if (!e.has("t") && e.has("x")) Text("건너뜀: " + e.optString("x"), fontSize = 12.sp, color = K.danger, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
                     }
                 }
             }
