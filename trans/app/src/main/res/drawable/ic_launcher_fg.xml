@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- speech bubble with two lines: Nami 번역 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#FFFFFF"
+        android:pathData="M34,36h40a6,6 0,0 1,6 6v20a6,6 0,0 1,-6 6h-22l-10,8v-8h-8a6,6 0,0 1,-6 -6v-20a6,6 0,0 1,6 -6z" />
+    <path android:fillColor="#D97757" android:pathData="M40,46h28v4h-28z M40,54h18v4h-18z" />
+</vector>
