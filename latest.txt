@@ -1,0 +1,217 @@
+trans run: 1  commit: 8f4fc1a2825267f8bac37ae86fb14c7e32dbd1d6
+===== errors =====
+53-> Task :app:writeReleaseSigningConfigVersions
+54-
+55:> Task :app:compileReleaseKotlin FAILED
+56:e: file:///home/runner/work/nami5374/nami5374/trans/app/src/main/java/space/nami/trans/Home.kt:58:27 Unresolved reference 'Tr'.
+57:e: file:///home/runner/work/nami5374/nami5374/trans/app/src/main/java/space/nami/trans/Home.kt:101:44 Unresolved reference 'Tr'.
+58:e: file:///home/runner/work/nami5374/nami5374/trans/app/src/main/java/space/nami/trans/Home.kt:104:18 Unresolved reference 'Tr'.
+59:e: file:///home/runner/work/nami5374/nami5374/trans/app/src/main/java/space/nami/trans/Home.kt:106:21 Argument type mismatch: actual type is 'Any', but 'String' was expected.
+60:e: file:///home/runner/work/nami5374/nami5374/trans/app/src/main/java/space/nami/trans/Home.kt:123:19 Unresolved reference 'Tr'.
+61:e: file:///home/runner/work/nami5374/nami5374/trans/app/src/main/java/space/nami/trans/Home.kt:123:42 Unresolved reference 'optString'.
+62:e: file:///home/runner/work/nami5374/nami5374/trans/app/src/main/java/space/nami/trans/Home.kt:124:46 Unresolved reference 'optString'.
+63:e: file:///home/runner/work/nami5374/nami5374/trans/app/src/main/java/space/nami/trans/Home.kt:126:32 Unresolved reference 'optString'.
+64:e: file:///home/runner/work/nami5374/nami5374/trans/app/src/main/java/space/nami/trans/Home.kt:127:41 Argument type mismatch: actual type is 'Int', but 'JSONObject' was expected.
+65:e: file:///home/runner/work/nami5374/nami5374/trans/app/src/main/java/space/nami/trans/Home.kt:147:44 Unresolved reference 'Tr'.
+66:e: file:///home/runner/work/nami5374/nami5374/trans/app/src/main/java/space/nami/trans/Home.kt:148:13 Unresolved reference 'Tr'.
+67:e: file:///home/runner/work/nami5374/nami5374/trans/app/src/main/java/space/nami/trans/Home.kt:151:21 Cannot infer type for this parameter. Specify it explicitly.
+68:e: file:///home/runner/work/nami5374/nami5374/trans/app/src/main/java/space/nami/trans/Home.kt:151:21 Not enough information to infer type argument for 'T'.
+69:e: file:///home/runner/work/nami5374/nami5374/trans/app/src/main/java/space/nami/trans/Home.kt:151:21 Cannot infer type for this parameter. Specify it explicitly.
+70:e: file:///home/runner/work/nami5374/nami5374/trans/app/src/main/java/space/nami/trans/Home.kt:151:21 Not enough information to infer type argument for 'T'.
+71:e: file:///home/runner/work/nami5374/nami5374/trans/app/src/main/java/space/nami/trans/Home.kt:151:36 Cannot infer type for this parameter. Specify it explicitly.
+72:e: file:///home/runner/work/nami5374/nami5374/trans/app/src/main/java/space/nami/trans/Home.kt:151:36 Not enough information to infer type argument for 'T'.
+73:e: file:///home/runner/work/nami5374/nami5374/trans/app/src/main/java/space/nami/trans/Home.kt:156:19 Unresolved reference 'Tr'.
+74:e: file:///home/runner/work/nami5374/nami5374/trans/app/src/main/java/space/nami/trans/Home.kt:157:19 Cannot infer type for this parameter. Specify it explicitly.
+75:e: file:///home/runner/work/nami5374/nami5374/trans/app/src/main/java/space/nami/trans/Home.kt:157:19 Not enough information to infer type argument for 'T'.
+76:e: file:///home/runner/work/nami5374/nami5374/trans/app/src/main/java/space/nami/trans/Home.kt:157:28 Unresolved reference 'Tr'.
+77:e: file:///home/runner/work/nami5374/nami5374/trans/app/src/main/java/space/nami/trans/Home.kt:157:42 Unresolved reference 'Tr'.
+78:e: file:///home/runner/work/nami5374/nami5374/trans/app/src/main/java/space/nami/trans/Home.kt:157:57 Cannot infer type for this parameter. Specify it explicitly.
+79:e: file:///home/runner/work/nami5374/nami5374/trans/app/src/main/java/space/nami/trans/Home.kt:157:57 Not enough information to infer type argument for 'R'.
+80:e: file:///home/runner/work/nami5374/nami5374/trans/app/src/main/java/space/nami/trans/Home.kt:157:63 Cannot infer type for this parameter. Specify it explicitly.
+81:e: file:///home/runner/work/nami5374/nami5374/trans/app/src/main/java/space/nami/trans/Home.kt:157:79 Unresolved reference 'length'.
+82:e: file:///home/runner/work/nami5374/nami5374/trans/app/src/main/java/space/nami/trans/Home.kt:157:89 Cannot infer type for this parameter. Specify it explicitly.
+83:e: file:///home/runner/work/nami5374/nami5374/trans/app/src/main/java/space/nami/trans/Home.kt:157:97 Unresolved reference 'getJSONObject'.
+84:e: file:///home/runner/work/nami5374/nami5374/trans/app/src/main/java/space/nami/trans/Home.kt:158:51 Unresolved reference 'it'.
+85:e: file:///home/runner/work/nami5374/nami5374/trans/app/src/main/java/space/nami/trans/Home.kt:158:87 Unresolved reference 'it'.
+86:e: file:///home/runner/work/nami5374/nami5374/trans/app/src/main/java/space/nami/trans/Home.kt:158:130 Unresolved reference 'it'.
+87:e: file:///home/runner/work/nami5374/nami5374/trans/app/src/main/java/space/nami/trans/Home.kt:179:49 Unresolved reference 'Tr'.
+88:e: file:///home/runner/work/nami5374/nami5374/trans/app/src/main/java/space/nami/trans/Home.kt:181:71 Unresolved reference 'Tr'.
+89:e: file:///home/runner/work/nami5374/nami5374/trans/app/src/main/java/space/nami/trans/Home.kt:183:74 Unresolved reference 'Tr'.
+90:e: file:///home/runner/work/nami5374/nami5374/trans/app/src/main/java/space/nami/trans/Home.kt:186:50 Unresolved reference 'Tr'.
+91:e: file:///home/runner/work/nami5374/nami5374/trans/app/src/main/java/space/nami/trans/Home.kt:188:29 Unresolved reference 'Tr'.
+92:e: file:///home/runner/work/nami5374/nami5374/trans/app/src/main/java/space/nami/trans/Home.kt:190:30 Unresolved reference 'Tr'.
+93:e: file:///home/runner/work/nami5374/nami5374/trans/app/src/main/java/space/nami/trans/Home.kt:191:21 Unresolved reference 'Tr'.
+94:e: file:///home/runner/work/nami5374/nami5374/trans/app/src/main/java/space/nami/trans/Home.kt:191:35 Cannot infer type for this parameter. Specify it explicitly.
+95:e: file:///home/runner/work/nami5374/nami5374/trans/app/src/main/java/space/nami/trans/Home.kt:191:46 None of the following candidates is applicable:
+96-fun Text(text: AnnotatedString, modifier: Modifier = ..., color: Color = ..., fontSize: TextUnit = ..., fontStyle: FontStyle? = ..., fontWeight: FontWeight? = ..., fontFamily: FontFamily? = ..., letterSpacing: TextUnit = ..., textDecoration: TextDecoration? = ..., textAlign: TextAlign? = ..., lineHeight: TextUnit = ..., overflow: TextOverflow = ..., softWrap: Boolean = ..., maxLines: Int = ..., minLines: Int = ..., inlineContent: Map<String, InlineTextContent> = ..., onTextLayout: (TextLayoutResult) -> Unit = ..., style: TextStyle = ...): Unit
+97-fun Text(text: String, modifier: Modifier = ..., color: Color = ..., fontSize: TextUnit = ..., fontStyle: FontStyle? = ..., fontWeight: FontWeight? = ..., fontFamily: FontFamily? = ..., letterSpacing: TextUnit = ..., textDecoration: TextDecoration? = ..., textAlign: TextAlign? = ..., lineHeight: TextUnit = ..., overflow: TextOverflow = ..., softWrap: Boolean = ..., maxLines: Int = ..., minLines: Int = ..., onTextLayout: ((TextLayoutResult) -> Unit)? = ..., style: TextStyle = ...): Unit
+98:e: file:///home/runner/work/nami5374/nami5374/trans/app/src/main/java/space/nami/trans/Home.kt:191:142 Unresolved reference 'Tr'.
+99:e: file:///home/runner/work/nami5374/nami5374/trans/app/src/main/java/space/nami/trans/Home.kt:195:54 Unresolved reference 'Tr'.
+100:e: file:///home/runner/work/nami5374/nami5374/trans/app/src/main/java/space/nami/trans/Home.kt:198:50 Unresolved reference 'it'.
+101:e: file:///home/runner/work/nami5374/nami5374/trans/app/src/main/java/space/nami/trans/Home.kt:198:77 Unresolved reference 'size'.
+102:e: file:///home/runner/work/nami5374/nami5374/trans/app/src/main/java/space/nami/trans/Home.kt:202:43 Unresolved reference 'it'.
+103:e: file:///home/runner/work/nami5374/nami5374/trans/app/src/main/java/space/nami/trans/Home.kt:207:47 Unresolved reference 'optString'.
+104:e: file:///home/runner/work/nami5374/nami5374/trans/app/src/main/java/space/nami/trans/Home.kt:208:47 Assignment type mismatch: actual type is 'Int', but 'JSONObject?' was expected.
+105:e: file:///home/runner/work/nami5374/nami5374/trans/app/src/main/java/space/nami/trans/Home.kt:210:35 Unresolved reference 'optString'.
+106:e: file:///home/runner/work/nami5374/nami5374/trans/app/src/main/java/space/nami/trans/Home.kt:210:57 Unresolved reference 'optString'.
+107:e: file:///home/runner/work/nami5374/nami5374/trans/app/src/main/java/space/nami/trans/Home.kt:211:32 Unresolved reference 'optString'.
+108:e: file:///home/runner/work/nami5374/nami5374/trans/app/src/main/java/space/nami/trans/Home.kt:212:36 Unresolved reference 'has'.
+109:e: file:///home/runner/work/nami5374/nami5374/trans/app/src/main/java/space/nami/trans/Home.kt:212:48 Unresolved reference 'optString'.
+110:e: file:///home/runner/work/nami5374/nami5374/trans/app/src/main/java/space/nami/trans/Home.kt:212:115 Unresolved reference 'has'.
+111:e: file:///home/runner/work/nami5374/nami5374/trans/app/src/main/java/space/nami/trans/Home.kt:217:27 Unresolved reference 'size'.
+112:e: file:///home/runner/work/nami5374/nami5374/trans/app/src/main/java/space/nami/trans/Home.kt:234:54 Unresolved reference 'Tr'.
+113:e: file:///home/runner/work/nami5374/nami5374/trans/app/src/main/java/space/nami/trans/Home.kt:251:35 Unresolved reference 'Tr'.
+114:e: file:///home/runner/work/nami5374/nami5374/trans/app/src/main/java/space/nami/trans/Home.kt:252:57 Unresolved reference 'Tr'.
+115:e: file:///home/runner/work/nami5374/nami5374/trans/app/src/main/java/space/nami/trans/Home.kt:253:29 Unresolved reference 'Tr'.
+116:e: file:///home/runner/work/nami5374/nami5374/trans/app/src/main/java/space/nami/trans/MainActivity.kt:14:9 Unresolved reference 'Tr'.
+117:e: file:///home/runner/work/nami5374/nami5374/trans/app/src/main/java/space/nami/trans/Tr.kt:319:1 Syntax error: Unclosed comment.
+118-
+119-FAILURE: Build failed with an exception.
+120-
+121:* What went wrong:
+122-Execution failed for task ':app:compileReleaseKotlin'.
+123-> A failure occurred while executing org.jetbrains.kotlin.compilerRunner.GradleCompilerRunnerWithWorkers$GradleKotlinCompilerWorkAction
+124-   > Compilation error. See log for more details
+125-
+126-* Try:
+127-> Run with --info or --debug option to get more log output.
+128-> Run with --scan to get full insights.
+129-> Get more help at https://help.gradle.org.
+130-
+131-* Exception is:
+132-org.gradle.api.tasks.TaskExecutionException: Execution failed for task ':app:compileReleaseKotlin'.
+133-	at org.gradle.api.internal.tasks.execution.ExecuteActionsTaskExecuter.lambda$executeIfValid$1(ExecuteActionsTaskExecuter.java:130)
+134-	at org.gradle.internal.Try$Failure.ifSuccessfulOrElse(Try.java:293)
+135-	at org.gradle.api.internal.tasks.execution.ExecuteActionsTaskExecuter.executeIfValid(ExecuteActionsTaskExecuter.java:128)
+136-	at org.gradle.api.internal.tasks.execution.ExecuteActionsTaskExecuter.execute(ExecuteActionsTaskExecuter.java:116)
+137-	at org.gradle.api.internal.tasks.execution.ProblemsTaskPathTrackingTaskExecuter.execute(ProblemsTaskPathTrackingTaskExecuter.java:41)
+138-	at org.gradle.api.internal.tasks.execution.FinalizePropertiesTaskExecuter.execute(FinalizePropertiesTaskExecuter.java:46)
+139-	at org.gradle.api.internal.tasks.execution.ResolveTaskExecutionModeExecuter.execute(ResolveTaskExecutionModeExecuter.java:51)
+140-	at org.gradle.api.internal.tasks.execution.SkipTaskWithNoActionsExecuter.execute(SkipTaskWithNoActionsExecuter.java:57)
+141-	at org.gradle.api.internal.tasks.execution.SkipOnlyIfTaskExecuter.execute(SkipOnlyIfTaskExecuter.java:74)
+--
+321-
+322-
+323:BUILD FAILED in 1m 4s
+324-32 actionable tasks: 32 executed
+===== last 120 lines =====
+	at org.gradle.internal.execution.steps.PreCreateOutputParentsStep.execute(PreCreateOutputParentsStep.java:28)
+	at org.gradle.internal.execution.steps.RemovePreviousOutputsStep.execute(RemovePreviousOutputsStep.java:67)
+	at org.gradle.internal.execution.steps.RemovePreviousOutputsStep.execute(RemovePreviousOutputsStep.java:37)
+	at org.gradle.internal.execution.steps.BroadcastChangingOutputsStep.execute(BroadcastChangingOutputsStep.java:61)
+	at org.gradle.internal.execution.steps.BroadcastChangingOutputsStep.execute(BroadcastChangingOutputsStep.java:26)
+	at org.gradle.internal.execution.steps.CaptureOutputsAfterExecutionStep.execute(CaptureOutputsAfterExecutionStep.java:69)
+	at org.gradle.internal.execution.steps.CaptureOutputsAfterExecutionStep.execute(CaptureOutputsAfterExecutionStep.java:46)
+	at org.gradle.internal.execution.steps.ResolveInputChangesStep.execute(ResolveInputChangesStep.java:40)
+	at org.gradle.internal.execution.steps.ResolveInputChangesStep.execute(ResolveInputChangesStep.java:29)
+	at org.gradle.internal.execution.steps.BuildCacheStep.executeWithoutCache(BuildCacheStep.java:189)
+	at org.gradle.internal.execution.steps.BuildCacheStep.lambda$execute$1(BuildCacheStep.java:75)
+	at org.gradle.internal.Either$Right.fold(Either.java:175)
+	at org.gradle.internal.execution.caching.CachingState.fold(CachingState.java:62)
+	at org.gradle.internal.execution.steps.BuildCacheStep.execute(BuildCacheStep.java:73)
+	at org.gradle.internal.execution.steps.BuildCacheStep.execute(BuildCacheStep.java:48)
+	at org.gradle.internal.execution.steps.StoreExecutionStateStep.execute(StoreExecutionStateStep.java:46)
+	at org.gradle.internal.execution.steps.StoreExecutionStateStep.execute(StoreExecutionStateStep.java:35)
+	at org.gradle.internal.execution.steps.SkipUpToDateStep.executeBecause(SkipUpToDateStep.java:75)
+	at org.gradle.internal.execution.steps.SkipUpToDateStep.lambda$execute$2(SkipUpToDateStep.java:53)
+	at org.gradle.internal.execution.steps.SkipUpToDateStep.execute(SkipUpToDateStep.java:53)
+	at org.gradle.internal.execution.steps.SkipUpToDateStep.execute(SkipUpToDateStep.java:35)
+	at org.gradle.internal.execution.steps.legacy.MarkSnapshottingInputsFinishedStep.execute(MarkSnapshottingInputsFinishedStep.java:37)
+	at org.gradle.internal.execution.steps.legacy.MarkSnapshottingInputsFinishedStep.execute(MarkSnapshottingInputsFinishedStep.java:27)
+	at org.gradle.internal.execution.steps.ResolveIncrementalCachingStateStep.executeDelegate(ResolveIncrementalCachingStateStep.java:49)
+	at org.gradle.internal.execution.steps.ResolveIncrementalCachingStateStep.executeDelegate(ResolveIncrementalCachingStateStep.java:27)
+	at org.gradle.internal.execution.steps.AbstractResolveCachingStateStep.execute(AbstractResolveCachingStateStep.java:71)
+	at org.gradle.internal.execution.steps.AbstractResolveCachingStateStep.execute(AbstractResolveCachingStateStep.java:39)
+	at org.gradle.internal.execution.steps.ResolveChangesStep.execute(ResolveChangesStep.java:65)
+	at org.gradle.internal.execution.steps.ResolveChangesStep.execute(ResolveChangesStep.java:36)
+	at org.gradle.internal.execution.steps.ValidateStep.execute(ValidateStep.java:107)
+	at org.gradle.internal.execution.steps.ValidateStep.execute(ValidateStep.java:56)
+	at org.gradle.internal.execution.steps.AbstractCaptureStateBeforeExecutionStep.execute(AbstractCaptureStateBeforeExecutionStep.java:64)
+	at org.gradle.internal.execution.steps.AbstractCaptureStateBeforeExecutionStep.execute(AbstractCaptureStateBeforeExecutionStep.java:43)
+	at org.gradle.internal.execution.steps.AbstractSkipEmptyWorkStep.executeWithNonEmptySources(AbstractSkipEmptyWorkStep.java:125)
+	at org.gradle.internal.execution.steps.AbstractSkipEmptyWorkStep.execute(AbstractSkipEmptyWorkStep.java:61)
+	at org.gradle.internal.execution.steps.AbstractSkipEmptyWorkStep.execute(AbstractSkipEmptyWorkStep.java:36)
+	at org.gradle.internal.execution.steps.legacy.MarkSnapshottingInputsStartedStep.execute(MarkSnapshottingInputsStartedStep.java:38)
+	at org.gradle.internal.execution.steps.LoadPreviousExecutionStateStep.execute(LoadPreviousExecutionStateStep.java:36)
+	at org.gradle.internal.execution.steps.LoadPreviousExecutionStateStep.execute(LoadPreviousExecutionStateStep.java:23)
+	at org.gradle.internal.execution.steps.HandleStaleOutputsStep.execute(HandleStaleOutputsStep.java:75)
+	at org.gradle.internal.execution.steps.HandleStaleOutputsStep.execute(HandleStaleOutputsStep.java:41)
+	at org.gradle.internal.execution.steps.AssignMutableWorkspaceStep.lambda$execute$0(AssignMutableWorkspaceStep.java:35)
+	at org.gradle.api.internal.tasks.execution.TaskExecution$4.withWorkspace(TaskExecution.java:289)
+	at org.gradle.internal.execution.steps.AssignMutableWorkspaceStep.execute(AssignMutableWorkspaceStep.java:31)
+	at org.gradle.internal.execution.steps.AssignMutableWorkspaceStep.execute(AssignMutableWorkspaceStep.java:22)
+	at org.gradle.internal.execution.steps.ChoosePipelineStep.execute(ChoosePipelineStep.java:40)
+	at org.gradle.internal.execution.steps.ChoosePipelineStep.execute(ChoosePipelineStep.java:23)
+	at org.gradle.internal.execution.steps.ExecuteWorkBuildOperationFiringStep.lambda$execute$2(ExecuteWorkBuildOperationFiringStep.java:67)
+	at org.gradle.internal.execution.steps.ExecuteWorkBuildOperationFiringStep.execute(ExecuteWorkBuildOperationFiringStep.java:67)
+	at org.gradle.internal.execution.steps.ExecuteWorkBuildOperationFiringStep.execute(ExecuteWorkBuildOperationFiringStep.java:39)
+	at org.gradle.internal.execution.steps.IdentityCacheStep.execute(IdentityCacheStep.java:46)
+	at org.gradle.internal.execution.steps.IdentityCacheStep.execute(IdentityCacheStep.java:34)
+	at org.gradle.internal.execution.steps.IdentifyStep.execute(IdentifyStep.java:48)
+	at org.gradle.internal.execution.steps.IdentifyStep.execute(IdentifyStep.java:35)
+	at org.gradle.internal.execution.impl.DefaultExecutionEngine$1.execute(DefaultExecutionEngine.java:64)
+	at org.gradle.api.internal.tasks.execution.ExecuteActionsTaskExecuter.executeIfValid(ExecuteActionsTaskExecuter.java:127)
+	at org.gradle.api.internal.tasks.execution.ExecuteActionsTaskExecuter.execute(ExecuteActionsTaskExecuter.java:116)
+	at org.gradle.api.internal.tasks.execution.ProblemsTaskPathTrackingTaskExecuter.execute(ProblemsTaskPathTrackingTaskExecuter.java:41)
+	at org.gradle.api.internal.tasks.execution.FinalizePropertiesTaskExecuter.execute(FinalizePropertiesTaskExecuter.java:46)
+	at org.gradle.api.internal.tasks.execution.ResolveTaskExecutionModeExecuter.execute(ResolveTaskExecutionModeExecuter.java:51)
+	at org.gradle.api.internal.tasks.execution.SkipTaskWithNoActionsExecuter.execute(SkipTaskWithNoActionsExecuter.java:57)
+	at org.gradle.api.internal.tasks.execution.SkipOnlyIfTaskExecuter.execute(SkipOnlyIfTaskExecuter.java:74)
+	at org.gradle.api.internal.tasks.execution.CatchExceptionTaskExecuter.execute(CatchExceptionTaskExecuter.java:36)
+	at org.gradle.api.internal.tasks.execution.EventFiringTaskExecuter$1.executeTask(EventFiringTaskExecuter.java:77)
+	at org.gradle.api.internal.tasks.execution.EventFiringTaskExecuter$1.call(EventFiringTaskExecuter.java:55)
+	at org.gradle.api.internal.tasks.execution.EventFiringTaskExecuter$1.call(EventFiringTaskExecuter.java:52)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner$CallableBuildOperationWorker.execute(DefaultBuildOperationRunner.java:210)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner$CallableBuildOperationWorker.execute(DefaultBuildOperationRunner.java:205)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner$2.execute(DefaultBuildOperationRunner.java:67)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner$2.execute(DefaultBuildOperationRunner.java:60)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner.execute(DefaultBuildOperationRunner.java:167)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner.execute(DefaultBuildOperationRunner.java:60)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner.call(DefaultBuildOperationRunner.java:54)
+	at org.gradle.api.internal.tasks.execution.EventFiringTaskExecuter.execute(EventFiringTaskExecuter.java:52)
+	at org.gradle.execution.plan.LocalTaskNodeExecutor.execute(LocalTaskNodeExecutor.java:42)
+	at org.gradle.execution.taskgraph.DefaultTaskExecutionGraph$InvokeNodeExecutorsAction.execute(DefaultTaskExecutionGraph.java:331)
+	at org.gradle.execution.taskgraph.DefaultTaskExecutionGraph$InvokeNodeExecutorsAction.execute(DefaultTaskExecutionGraph.java:318)
+	at org.gradle.execution.taskgraph.DefaultTaskExecutionGraph$BuildOperationAwareExecutionAction.lambda$execute$0(DefaultTaskExecutionGraph.java:314)
+	at org.gradle.internal.operations.CurrentBuildOperationRef.with(CurrentBuildOperationRef.java:85)
+	at org.gradle.execution.taskgraph.DefaultTaskExecutionGraph$BuildOperationAwareExecutionAction.execute(DefaultTaskExecutionGraph.java:314)
+	at org.gradle.execution.taskgraph.DefaultTaskExecutionGraph$BuildOperationAwareExecutionAction.execute(DefaultTaskExecutionGraph.java:303)
+	at org.gradle.execution.plan.DefaultPlanExecutor$ExecutorWorker.execute(DefaultPlanExecutor.java:459)
+	at org.gradle.execution.plan.DefaultPlanExecutor$ExecutorWorker.run(DefaultPlanExecutor.java:376)
+	at org.gradle.internal.concurrent.ExecutorPolicy$CatchAndRecordFailures.onExecute(ExecutorPolicy.java:64)
+	at org.gradle.internal.concurrent.AbstractManagedExecutor$1.run(AbstractManagedExecutor.java:48)
+Caused by: org.jetbrains.kotlin.gradle.tasks.CompilationErrorException: Compilation error. See log for more details
+	at org.jetbrains.kotlin.gradle.tasks.TasksUtilsKt.throwExceptionIfCompilationFailed(tasksUtils.kt:21)
+	at org.jetbrains.kotlin.compilerRunner.GradleKotlinCompilerWork.run(GradleKotlinCompilerWork.kt:119)
+	at org.jetbrains.kotlin.compilerRunner.GradleCompilerRunnerWithWorkers$GradleKotlinCompilerWorkAction.execute(GradleCompilerRunnerWithWorkers.kt:74)
+	at org.gradle.workers.internal.DefaultWorkerServer.execute(DefaultWorkerServer.java:63)
+	at org.gradle.workers.internal.NoIsolationWorkerFactory$1$1.create(NoIsolationWorkerFactory.java:66)
+	at org.gradle.workers.internal.NoIsolationWorkerFactory$1$1.create(NoIsolationWorkerFactory.java:62)
+	at org.gradle.internal.classloader.ClassLoaderUtils.executeInClassloader(ClassLoaderUtils.java:100)
+	at org.gradle.workers.internal.NoIsolationWorkerFactory$1.lambda$execute$0(NoIsolationWorkerFactory.java:62)
+	at org.gradle.workers.internal.AbstractWorker$1.call(AbstractWorker.java:44)
+	at org.gradle.workers.internal.AbstractWorker$1.call(AbstractWorker.java:41)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner$CallableBuildOperationWorker.execute(DefaultBuildOperationRunner.java:210)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner$CallableBuildOperationWorker.execute(DefaultBuildOperationRunner.java:205)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner$2.execute(DefaultBuildOperationRunner.java:67)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner$2.execute(DefaultBuildOperationRunner.java:60)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner.execute(DefaultBuildOperationRunner.java:167)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner.execute(DefaultBuildOperationRunner.java:60)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner.call(DefaultBuildOperationRunner.java:54)
+	at org.gradle.workers.internal.AbstractWorker.executeWrappedInBuildOperation(AbstractWorker.java:41)
+	at org.gradle.workers.internal.NoIsolationWorkerFactory$1.execute(NoIsolationWorkerFactory.java:59)
+	at org.gradle.workers.internal.DefaultWorkerExecutor.lambda$submitWork$0(DefaultWorkerExecutor.java:174)
+	at org.gradle.internal.work.DefaultConditionalExecutionQueue$ExecutionRunner.runExecution(DefaultConditionalExecutionQueue.java:194)
+	at org.gradle.internal.work.DefaultConditionalExecutionQueue$ExecutionRunner.access$700(DefaultConditionalExecutionQueue.java:127)
+	at org.gradle.internal.work.DefaultConditionalExecutionQueue$ExecutionRunner$1.run(DefaultConditionalExecutionQueue.java:169)
+	at org.gradle.internal.Factories$1.create(Factories.java:31)
+	at org.gradle.internal.work.DefaultWorkerLeaseService.withLocks(DefaultWorkerLeaseService.java:263)
+	at org.gradle.internal.work.DefaultWorkerLeaseService.runAsWorkerThread(DefaultWorkerLeaseService.java:127)
+	at org.gradle.internal.work.DefaultWorkerLeaseService.runAsWorkerThread(DefaultWorkerLeaseService.java:132)
+	at org.gradle.internal.work.DefaultConditionalExecutionQueue$ExecutionRunner.runBatch(DefaultConditionalExecutionQueue.java:164)
+	at org.gradle.internal.work.DefaultConditionalExecutionQueue$ExecutionRunner.run(DefaultConditionalExecutionQueue.java:133)
+	... 2 more
+
+
+BUILD FAILED in 1m 4s
+32 actionable tasks: 32 executed
