@@ -195,7 +195,8 @@ object Templates {
      * presets keep working; unmatched source blocks are added); extra source characters are added. replace = false adds all
      * source characters after the current ones.
      */
-    fun importCharacters(g: JsonObject, source: List<JsonObject>, replace: Boolean): JsonObject {
+    /** [at]: 바꾸기에서 각 source가 원래 템플릿에서 몇 번째였는지 (같은 자리끼리 맞춤). 성별 블록이 다르면 같은 성별 자리로, 없으면 건너뜀. */
+    fun importCharacters(g: JsonObject, source: List<JsonObject>, replace: Boolean, at: List<Int>? = null): JsonObject {
         val cur = g.arr("characters").toMutableList()
         fun fresh(c: JsonObject): JsonObject {
             val map = c.arr("blocks").associate { it.s("id") to newLibId("gb") }
@@ -206,8 +207,17 @@ object Templates {
         }
         val source = source.map { it.with("blocks" to JsonArray(onlyBaseOutfit(it.arr("blocks")))) }
         if (!replace) return g.with("characters" to JsonArray(cur + source.map { fresh(it) }))
-        source.forEachIndexed { i, src ->
-            if (i >= cur.size) { cur.add(fresh(src)); return@forEachIndexed }
+        fun gender(c: JsonObject) = c.arr("blocks").firstOrNull { it.s("name").startsWith("성별") }?.s("name")?.substringAfter(':')?.trim()?.takeIf { it.isNotEmpty() }
+        val usedTargets = mutableSetOf<Int>()
+        source.forEachIndexed { k, src ->
+            val want = at?.getOrNull(k) ?: k
+            val sg = gender(src)
+            fun fits(t: Int) = t !in usedTargets && t < cur.size && (sg == null || gender(cur[t]) == null || gender(cur[t]) == sg)
+            val i = if (fits(want)) want else cur.indices.firstOrNull { fits(it) && gender(cur[it]) == sg } ?: run {
+                if (want >= cur.size) { cur.add(fresh(src)); usedTargets.add(cur.size - 1) }
+                return@forEachIndexed
+            }
+            usedTargets.add(i)
             val target = cur[i]
             val used = mutableSetOf<String>()
             val srcBlocks = src.arr("blocks")

@@ -466,10 +466,10 @@ fun TemplateManagerScreen(cid: String, onBack: () -> Unit) {
                     if (stashed == null) Hint("이 캐릭터에서 쓴 적 없는 템플릿이라 '템플릿에 보존'을 켠 블록 텍스트만 들어 있어요.")
                     Spacer(Modifier.height(12.dp))
                     InkButton("바꾸기", onClick = {
-                        ImageGenStore.update(cid) { Templates.importCharacters(it, chosen, true) }; importing = null
+                        ImageGenStore.update(cid) { Templates.importCharacters(it, chosen, true, source.indices.filter { i -> i in picked }) }; importing = null
                         Toast.makeText(ctx, "캐릭터 설정을 바꿨어요", Toast.LENGTH_SHORT).show()
                     }, modifier = Modifier.fillMaxWidth(), enabled = chosen.isNotEmpty())
-                    Hint("고른 캐릭터를 지금 캐릭터 1, 2… 순서대로 맞춰서, 이름이 같은 블록의 태그를 덮어써요. 프리셋 체크는 그대로예요. 의상 폴더는 기본의상만 가져와요.")
+                    Hint("고른 캐릭터를 지금 템플릿의 같은 자리 캐릭터에 맞춰서(성별이 다르면 같은 성별 캐릭터에), 이름이 같은 블록의 태그를 덮어써요. 프리셋 체크는 그대로예요. 의상 폴더는 기본의상만 가져와요.")
                     Spacer(Modifier.height(8.dp))
                     LineButton("뒤에 추가", onClick = {
                         ImageGenStore.update(cid) { Templates.importCharacters(it, chosen, false) }; importing = null
