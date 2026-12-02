@@ -429,7 +429,8 @@ private fun GenCharacterTab(cid: String, openField: (String) -> Unit) {
                     row.forEach { b ->
                         if (b.s("type") == "folder") FolderTile(b, blocks.count { it.sOrNull("folderId") == b.s("id") }, worn == b.s("id"), Modifier.weight(1f),
                             onToggle = { ImageGenStore.setOutfit(cid, charId, b.s("id")) }, onClick = { openBlockFolder[charId] = b.s("id") }, onMenu = { editBlock = b })
-                        else BlockTile(b, checked = on(b), enabled = true, modifier = Modifier.weight(1f), onToggle = { toggle(b) }, onClick = { openField("gen:block:$charId:${b.s("id")}") }, onMenu = { editBlock = b })
+                        else BlockTile(b, checked = on(b), enabled = true, modifier = Modifier.weight(1f), onToggle = { toggle(b) }, onClick = { openField("gen:block:$charId:${b.s("id")}") }, onMenu = { editBlock = b },
+                            onGirl = if (ImageGenStore.isGenderBlock(b)) ({ g -> ImageGenStore.setGirl(cid, charId, b.s("id"), g) }) else null)
                     }
                     repeat(cols - row.size) { Spacer(Modifier.weight(1f)) }
                 }
@@ -552,7 +553,7 @@ internal fun negOff(): Boolean = space.sgu.next.data.GenOps.noNegatives(null)
 /** 네모 칸: 체크박스 + 이름만. 탭 = 내용 편집, 길게 = 메뉴. 네거티브 블록은 이름이 붉은 갈색. */
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-private fun BlockTile(b: JsonObject, checked: Boolean, enabled: Boolean, modifier: Modifier = Modifier, onToggle: () -> Unit, onClick: () -> Unit, onMenu: () -> Unit) {
+private fun BlockTile(b: JsonObject, checked: Boolean, enabled: Boolean, modifier: Modifier = Modifier, onToggle: () -> Unit, onClick: () -> Unit, onMenu: () -> Unit, onGirl: ((Boolean) -> Unit)? = null) {
     val negative = b.s("type") == "negative"
     val locked = negative && negOff()
     val active = checked && enabled && !locked
@@ -560,9 +561,19 @@ private fun BlockTile(b: JsonObject, checked: Boolean, enabled: Boolean, modifie
         modifier.heightIn(min = 56.dp).fillMaxHeight().alpha(if (locked) 0.4f else 1f).clip(RoundedCornerShape(16.dp)).background(if (negative) Sgu.AccentSoft.copy(alpha = 0.45f) else Sgu.Card).border(1.dp, Sgu.Line, RoundedCornerShape(16.dp))
             .combinedClickable(onClick = { if (!locked) onClick() }, onLongClick = onMenu).padding(start = 2.dp, end = 8.dp, bottom = 7.dp),
     ) {
-        IconButton(onClick = { if (!locked) onToggle() }, enabled = !locked, modifier = Modifier.size(30.dp)) {
-            Icon(if (checked) Icons.Outlined.CheckBox else Icons.Outlined.CheckBoxOutlineBlank, if (checked) "켜짐" else "꺼짐",
-                tint = if (enabled) Sgu.Ink else Sgu.Sub.copy(alpha = 0.5f), modifier = Modifier.size(20.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = { if (!locked) onToggle() }, enabled = !locked, modifier = Modifier.size(30.dp)) {
+                Icon(if (checked) Icons.Outlined.CheckBox else Icons.Outlined.CheckBoxOutlineBlank, if (checked) "켜짐" else "꺼짐",
+                    tint = if (enabled) Sgu.Ink else Sgu.Sub.copy(alpha = 0.5f), modifier = Modifier.size(20.dp))
+            }
+            if (onGirl != null) {
+                val girl = ImageGenStore.isGirl(b)
+                Spacer(Modifier.weight(1f))
+                // girl 스위치: 켜면 girl, 끄면 boy
+                Text(if (girl) "girl" else "boy", style = MaterialTheme.typography.labelMedium, color = if (girl) Sgu.Ink else Sgu.Sub,
+                    modifier = Modifier.clip(RoundedCornerShape(50)).background(if (girl) Sgu.AccentSoft else Sgu.Line.copy(alpha = 0.5f))
+                        .clickable { onGirl(!girl) }.padding(horizontal = 10.dp, vertical = 4.dp))
+            }
         }
         Text(b.s("name").ifBlank { "(이름 없음)" }, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
             color = if (negative) Color(0xFF8A3B22) else Sgu.Ink, maxLines = 2, overflow = TextOverflow.Ellipsis,

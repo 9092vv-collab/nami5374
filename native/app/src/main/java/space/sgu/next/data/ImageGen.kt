@@ -104,6 +104,25 @@ object ImageGenStore {
         return n(b).startsWith("성별") || n(b) in BASE_NAMES
     }
 
+    /** 성별 블록 (폴더 밖, 이름이 "성별"로 시작). */
+    fun isGenderBlock(b: JsonObject) = b.s("type") != "folder" && b.sOrNull("folderId") == null && b.s("name").filterNot { it.isWhitespace() }.startsWith("성별")
+    private val GENDER_TAGS = Regex("""^\s*(\d+)?(girl|girls|boy|boys|female|male)\s*(,\s*|$)""", RegexOption.IGNORE_CASE)
+    /** 여자? 이름(성별:여/남) → 없으면 맨 앞 태그(girl/boy). */
+    fun isGirl(b: JsonObject): Boolean {
+        val n = b.s("name")
+        if (n.contains("남")) return false
+        if (n.contains("여")) return true
+        val t = b.s("text").trim().lowercase()
+        return !(t.startsWith("boy") || t.startsWith("1boy") || t.startsWith("male"))
+    }
+    /** girl 스위치: 이름 성별:여/남, 맨 앞 태그 girl/boy (나머지 태그는 그대로). */
+    fun setGirl(cid: String, charId: String, blockId: String, girl: Boolean) = patchBlocks(cid, charId) { l ->
+        val i = l.indexOfFirst { it.s("id") == blockId }; if (i < 0) return@patchBlocks
+        val rest = l[i].s("text").replace(GENDER_TAGS, "").trim()
+        val tag = if (girl) "girl" else "boy"
+        l[i] = l[i].with("name" to JsonPrimitive(if (girl) "성별:여" else "성별:남"), "text" to JsonPrimitive(if (rest.isEmpty()) tag else "$tag, $rest"))
+    }
+
     /** 새 캐릭터 기본 구성 (내장 템플릿 여캐와 같음): 성별:여 → 헤어 → 얼굴 → 가슴크기 → 상/하반신 슬롯 → 탈의 상/하 → 보지 → 기타 → 배제 + [기본의상: 상의·하의]. */
     fun newCharacter(name: String): JsonObject {
         fun fixed(n: String, t: String, free: Boolean = false) = block(n, "prompt").with("text" to JsonPrimitive(t), "keep" to JsonPrimitive(true), "free" to JsonPrimitive(free))

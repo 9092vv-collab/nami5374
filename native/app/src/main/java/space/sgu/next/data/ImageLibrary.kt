@@ -207,7 +207,7 @@ object Templates {
         }
         val source = source.map { it.with("blocks" to JsonArray(onlyBaseOutfit(it.arr("blocks")))) }
         if (!replace) return g.with("characters" to JsonArray(cur + source.map { fresh(it) }))
-        fun gender(c: JsonObject) = c.arr("blocks").firstOrNull { it.s("name").startsWith("성별") }?.s("name")?.substringAfter(':')?.trim()?.takeIf { it.isNotEmpty() }
+        fun gender(c: JsonObject) = c.arr("blocks").firstOrNull { ImageGenStore.isGenderBlock(it) }?.let { if (ImageGenStore.isGirl(it)) "여" else "남" }
         val usedTargets = mutableSetOf<Int>()
         source.forEachIndexed { k, src ->
             val want = at?.getOrNull(k) ?: k
