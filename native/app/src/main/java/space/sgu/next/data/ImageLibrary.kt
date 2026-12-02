@@ -37,18 +37,25 @@ object Templates {
 
     fun init(c: Context) { ctx = c }
 
+    /** 템플릿엔 의상 폴더를 기본의상 하나만: 다른 폴더와 그 안 블록은 뺌 (캐릭터마다 입히는 의상은 따로). */
+    fun onlyBaseOutfit(blocks: List<JsonObject>): List<JsonObject> {
+        fun n(x: JsonObject) = x.s("name").filterNot { it.isWhitespace() }
+        val drop = blocks.filter { it.s("type") == "folder" && n(it) != "기본의상" }.map { it.s("id") }.toSet()
+        return blocks.filter { it.s("id") !in drop && it.sOrNull("folderId") !in drop }
+    }
+
     fun exportTemplate(g: JsonObject): JsonObject {
         val chars = g.arr("characters")
         val cMap = chars.mapIndexed { i, c -> c.s("id") to "c${i + 1}" }.toMap()
         val bMap = mutableMapOf<String, String>()
-        chars.forEachIndexed { i, c -> c.arr("blocks").forEachIndexed { j, b -> bMap[b.s("id")] = "c${i + 1}b${j + 1}" } }
+        chars.forEachIndexed { i, c -> onlyBaseOutfit(c.arr("blocks")).forEachIndexed { j, b -> bMap[b.s("id")] = "c${i + 1}b${j + 1}" } }
         return buildJsonObject {
             put("name", JsonPrimitive(g.s("templateName")))
             put("characters", JsonArray(chars.mapIndexed { i, c ->
                 buildJsonObject {
                     put("id", JsonPrimitive("c${i + 1}")); put("name", JsonPrimitive("character ${i + 1}"))
                     put("size", c.o("size") ?: ImageGenStore.size())
-                    put("blocks", JsonArray(c.arr("blocks").mapIndexed { j, b ->
+                    put("blocks", JsonArray(onlyBaseOutfit(c.arr("blocks")).mapIndexed { j, b ->
                         buildJsonObject {
                             put("id", JsonPrimitive("c${i + 1}b${j + 1}")); put("name", JsonPrimitive(b.s("name"))); put("type", JsonPrimitive(b.s("type").ifBlank { "prompt" }.let { if (it == "slot") "prompt" else it }))
                             if (b.b("keep")) { put("keep", JsonPrimitive(true)); put("text", JsonPrimitive(b.s("text"))) }
@@ -83,7 +90,7 @@ object Templates {
         val chars = data.arr("characters").mapIndexed { i, c ->
             val id = newLibId("gc"); cMap[c.s("id")] = id
             // SGU의 "레퍼런스 이미지"(reference) 블록은 next에 없는 기능이라 뺌
-            val blocks = c.arr("blocks").filter { it.s("type") != "reference" }.map { b -> val nid = newLibId("gb"); bMap[b.s("id")] = nid; b to nid }.map { (b, nid) ->
+            val blocks = onlyBaseOutfit(c.arr("blocks")).filter { it.s("type") != "reference" }.map { b -> val nid = newLibId("gb"); bMap[b.s("id")] = nid; b to nid }.map { (b, nid) ->
                 val keep = b.b("keep")
                 buildJsonObject {
                     put("id", JsonPrimitive(nid)); put("name", JsonPrimitive(b.s("name")))
@@ -197,6 +204,7 @@ object Templates {
                 b.sOrNull("folderId")?.let { f -> map[f]?.let { nb.with("folderId" to JsonPrimitive(it)) } } ?: JsonObject(nb - "folderId")
             }))
         }
+        val source = source.map { it.with("blocks" to JsonArray(onlyBaseOutfit(it.arr("blocks")))) }
         if (!replace) return g.with("characters" to JsonArray(cur + source.map { fresh(it) }))
         source.forEachIndexed { i, src ->
             if (i >= cur.size) { cur.add(fresh(src)); return@forEachIndexed }

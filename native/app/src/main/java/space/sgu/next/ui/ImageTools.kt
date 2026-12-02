@@ -16,6 +16,9 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Checkbox
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -446,24 +449,33 @@ fun TemplateManagerScreen(cid: String, onBack: () -> Unit) {
         val stashed = Templates.stored(g).firstOrNull { it.id == t.s("id") }
         val source = (stashed?.characters as? JsonArray)?.mapNotNull { it as? JsonObject }
             ?: Templates.importTemplate(g, t.o("data"))?.arr("characters") ?: emptyList()
+        var picked by remember(t.s("id")) { mutableStateOf(source.indices.toSet()) }
+        val chosen = source.filterIndexed { i, _ -> i in picked }
         AlertDialog(
             onDismissRequest = { importing = null }, title = { Text("캐릭터 설정 가져오기") },
             text = {
-                Column {
-                    Text("'${t.s("name")}'의 캐릭터 ${source.size}명(블록 태그)을 지금 템플릿으로 가져와요.", style = MaterialTheme.typography.bodyMedium)
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    Text("'${t.s("name")}'에서 가져올 캐릭터를 고르세요.", style = MaterialTheme.typography.bodyMedium)
+                    source.forEachIndexed { i, c ->
+                        val gender = c.arr("blocks").firstOrNull { it.s("name").startsWith("성별") }?.s("name")
+                        Row(Modifier.fillMaxWidth().clickable { picked = if (i in picked) picked - i else picked + i }, verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(i in picked, { picked = if (i in picked) picked - i else picked + i })
+                            Text(listOfNotNull(c.s("name").ifBlank { "캐릭터 ${i + 1}" }, gender).joinToString(" · "), style = MaterialTheme.typography.bodyLarge)
+                        }
+                    }
                     if (stashed == null) Hint("이 캐릭터에서 쓴 적 없는 템플릿이라 '템플릿에 보존'을 켠 블록 텍스트만 들어 있어요.")
                     Spacer(Modifier.height(12.dp))
                     InkButton("바꾸기", onClick = {
-                        ImageGenStore.update(cid) { Templates.importCharacters(it, source, true) }; importing = null
+                        ImageGenStore.update(cid) { Templates.importCharacters(it, chosen, true) }; importing = null
                         Toast.makeText(ctx, "캐릭터 설정을 바꿨어요", Toast.LENGTH_SHORT).show()
-                    }, modifier = Modifier.fillMaxWidth())
-                    Hint("같은 순서의 캐릭터끼리, 이름이 같은 블록의 태그를 덮어써요. 프리셋 체크는 그대로예요.")
+                    }, modifier = Modifier.fillMaxWidth(), enabled = chosen.isNotEmpty())
+                    Hint("고른 캐릭터를 지금 캐릭터 1, 2… 순서대로 맞춰서, 이름이 같은 블록의 태그를 덮어써요. 프리셋 체크는 그대로예요. 의상 폴더는 기본의상만 가져와요.")
                     Spacer(Modifier.height(8.dp))
                     LineButton("뒤에 추가", onClick = {
-                        ImageGenStore.update(cid) { Templates.importCharacters(it, source, false) }; importing = null
+                        ImageGenStore.update(cid) { Templates.importCharacters(it, chosen, false) }; importing = null
                         Toast.makeText(ctx, "캐릭터를 추가했어요", Toast.LENGTH_SHORT).show()
                     }, modifier = Modifier.fillMaxWidth())
-                    Hint("가져온 캐릭터를 지금 캐릭터들 뒤에 새로 넣어요.")
+                    Hint("고른 캐릭터를 지금 캐릭터들 뒤에 새로 넣어요.")
                 }
             },
             confirmButton = { TextButton(onClick = { importing = null }) { Text("취소", color = Sgu.Sub) } }, containerColor = Sgu.Card,
