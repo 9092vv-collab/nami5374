@@ -20,6 +20,27 @@ class Bitmap internal constructor(internal var image: Image) {
         out.write(data.bytes); return true
     }
     fun recycle() {}
+    fun hasAlpha(): Boolean = image.imageInfo.colorAlphaType != org.jetbrains.skia.ColorAlphaType.OPAQUE
+    private var rawFor: Image? = null
+    private var raw: IntArray = IntArray(0)
+    /** ARGB (premultiply 안 한 값) 전체를 한 번 읽어 둠. */
+    private fun argb(): IntArray {
+        if (rawFor === image) return raw
+        val bm = org.jetbrains.skia.Bitmap()
+        bm.allocPixels(org.jetbrains.skia.ImageInfo(width, height, org.jetbrains.skia.ColorType.BGRA_8888, org.jetbrains.skia.ColorAlphaType.UNPREMUL))
+        image.readPixels(bm, 0, 0)
+        val b = bm.readPixels() ?: ByteArray(0)
+        raw = IntArray(width * height) { i ->
+            val k = i * 4
+            if (k + 3 >= b.size) 0 else ((b[k + 3].toInt() and 0xFF) shl 24) or ((b[k + 2].toInt() and 0xFF) shl 16) or ((b[k + 1].toInt() and 0xFF) shl 8) or (b[k].toInt() and 0xFF)
+        }
+        rawFor = image; bm.close()
+        return raw
+    }
+    fun getPixels(pixels: IntArray, offset: Int, stride: Int, x: Int, y: Int, w: Int, h: Int) {
+        val a = argb()
+        for (row in 0 until h) for (col in 0 until w) pixels[offset + row * stride + col] = a[(y + row) * width + (x + col)]
+    }
     enum class CompressFormat { JPEG, PNG, WEBP, WEBP_LOSSY, WEBP_LOSSLESS }
     enum class Config { ARGB_8888, RGB_565 }
     companion object {
@@ -39,6 +60,8 @@ object BitmapFactory {
         @JvmField var inSampleSize = 1
         @JvmField var outWidth = -1
         @JvmField var outHeight = -1
+        @JvmField var inPremultiplied = true
+        @JvmField var inPreferredConfig: Bitmap.Config? = null
     }
     private fun decode(bytes: ByteArray, opts: Options?): Bitmap? {
         val img = runCatching { Image.makeFromEncoded(bytes) }.getOrNull() ?: return null
