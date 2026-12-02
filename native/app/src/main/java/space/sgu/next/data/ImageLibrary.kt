@@ -196,7 +196,7 @@ object Templates {
      * source characters after the current ones.
      */
     /** [at]: 바꾸기에서 각 source가 원래 템플릿에서 몇 번째였는지 (같은 자리끼리 맞춤). 성별 블록이 다르면 같은 성별 자리로, 없으면 건너뜀. */
-    fun importCharacters(g: JsonObject, source: List<JsonObject>, replace: Boolean, at: List<Int>? = null): JsonObject {
+    fun importCharacters(g: JsonObject, source: List<JsonObject>, replace: Boolean, at: List<Int>? = null, keepFolders: Set<String> = emptySet()): JsonObject {
         val cur = g.arr("characters").toMutableList()
         fun fresh(c: JsonObject): JsonObject {
             val map = c.arr("blocks").associate { it.s("id") to newLibId("gb") }
@@ -205,7 +205,13 @@ object Templates {
                 b.sOrNull("folderId")?.let { f -> map[f]?.let { nb.with("folderId" to JsonPrimitive(it)) } } ?: JsonObject(nb - "folderId")
             }))
         }
-        val source = source.map { it.with("blocks" to JsonArray(onlyBaseOutfit(it.arr("blocks")))) }
+        // 의상 폴더: 기본의상 + 따로 고른 폴더([keepFolders])만
+        val source = source.map { c ->
+            val all = c.arr("blocks")
+            val extra = all.filter { it.s("id") in keepFolders || it.sOrNull("folderId") in keepFolders }
+            val base = onlyBaseOutfit(all)
+            c.with("blocks" to JsonArray(all.filter { it in base || it in extra }))
+        }
         if (!replace) return g.with("characters" to JsonArray(cur + source.map { fresh(it) }))
         fun gender(c: JsonObject) = c.arr("blocks").firstOrNull { ImageGenStore.isGenderBlock(it) }?.let { if (ImageGenStore.isGirl(it)) "여" else "남" }
         val usedTargets = mutableSetOf<Int>()
@@ -222,8 +228,11 @@ object Templates {
             val used = mutableSetOf<String>()
             val srcBlocks = src.arr("blocks")
             val idMap = mutableMapOf<String, String>()
-            val merged = target.arr("blocks").map { b ->
-                val m = srcBlocks.firstOrNull { it.s("id") !in used && it.s("name") == b.s("name") && it.s("type") == b.s("type") }
+            // 같은 폴더(이름) 안의 같은 이름끼리만 맞춤 (교복/상의 ≠ 기본의상/상의)
+            fun fname(list: List<JsonObject>, b: JsonObject) = b.sOrNull("folderId")?.let { f -> list.firstOrNull { it.s("id") == f }?.s("name") }.orEmpty().filterNot { it.isWhitespace() }
+            val tBlocks = target.arr("blocks")
+            val merged = tBlocks.map { b ->
+                val m = srcBlocks.firstOrNull { it.s("id") !in used && it.s("name") == b.s("name") && it.s("type") == b.s("type") && fname(srcBlocks, it) == fname(tBlocks, b) }
                 if (m == null) b else { used.add(m.s("id")); idMap[m.s("id")] = b.s("id"); b.with("text" to JsonPrimitive(m.s("text"))) }
             }.toMutableList()
             srcBlocks.filter { it.s("id") !in used }.forEach { b -> val nid = newLibId("gb"); idMap[b.s("id")] = nid; merged.add(b.with("id" to JsonPrimitive(nid))) }

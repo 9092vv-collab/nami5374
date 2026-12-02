@@ -354,6 +354,7 @@ private fun CompressDialog(cid: String, onDismiss: () -> Unit) {
 // 이미지 템플릿 목록 (module 1683 TemplateManager)
 // =====================================================================================
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun TemplateManagerScreen(cid: String, onBack: () -> Unit) {
     val ctx = LocalContext.current
@@ -384,7 +385,7 @@ fun TemplateManagerScreen(cid: String, onBack: () -> Unit) {
             LineButton("새 템플릿", onClick = { TemplateLibrary.add("이미지 템플릿 ${TemplateLibrary.items.size + 1}", Templates.exportTemplate(ImageGenStore.blankState())) }, icon = Icons.Outlined.Add)
             LineButton("업로드", onClick = pick, icon = Icons.Outlined.FileUpload)
         }
-        Hint("목록에서 템플릿을 탭해 선택합니다(모든 캐릭터 공용). ★는 새 프로젝트가 시작할 때 쓰는 기본 템플릿입니다.")
+        Hint("탭하면 이 프로젝트에 적용돼요. ★는 새 프로젝트가 처음 쓰는 템플릿이에요.")
         if (msg.isNotEmpty()) Hint(msg)
         Spacer(Modifier.height(8.dp))
         TemplateLibrary.items.forEach { t ->
@@ -399,16 +400,16 @@ fun TemplateManagerScreen(cid: String, onBack: () -> Unit) {
             ) {
                 Column(Modifier.weight(1f)) {
                     Text(t.s("name"), style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text((if (isCur) "사용 중 · " else "탭하여 선택 · ") + (if (t.b("favorite")) "새 프로젝트 기본값 · " else "") + "프리셋 ${t.o("data").arr("presets").size}개",
-                        style = MaterialTheme.typography.bodySmall, color = Sgu.Sub)
+                    Text((if (isCur) "사용 중 · " else "") + "프리셋 ${t.o("data").arr("presets").size}개",
+                        style = MaterialTheme.typography.bodySmall, color = if (isCur) Sgu.Ink else Sgu.Sub)
                 }
                 IconButton(onClick = { TemplateLibrary.toggleFavorite(id) }) {
                     Icon(if (t.b("favorite")) Icons.Filled.Star else Icons.Outlined.StarBorder, "기본 템플릿", tint = if (t.b("favorite")) Sgu.Accent else Sgu.Sub)
                 }
-                if (!isCur) TextButton(onClick = { importing = t }) { Text("가져오기", color = Sgu.Ink) }
                 Box {
                     IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreVert, "더보기", tint = Sgu.Sub) }
                     DropdownMenu(menu, { menu = false }, containerColor = Sgu.Card) {
+                        if (!isCur) DropdownMenuItem(text = { Text("캐릭터 가져오기") }, onClick = { menu = false; importing = t })
                         if (isCur) DropdownMenuItem(text = { Text("현재 설정 저장") }, onClick = {
                             menu = false
                             val cur = Templates.all(g).first { it.first.id == id }.first
@@ -427,7 +428,7 @@ fun TemplateManagerScreen(cid: String, onBack: () -> Unit) {
             }
         }
         Spacer(Modifier.height(8.dp))
-        Hint("내보낸 파일에는 프리셋의 모든 설정(생성 이미지 제외)과 캐릭터 구성 블록(이름·타입·순서)이 들어갑니다. 캐릭터 이름은 character 1, 2…로 바뀌고, 블록 텍스트는 '템플릿에 보존'을 켠 블록만 포함됩니다.")
+        Hint("⋮ 메뉴: 캐릭터 가져오기 · 이름 바꾸기 · 내보내기 · 삭제. 내보낸 파일엔 프리셋과 캐릭터 블록 구성이 들어가요(생성 이미지 제외, 태그는 '템플릿에 보존'한 블록만).")
     }
 
     renaming?.let { t ->
@@ -450,35 +451,57 @@ fun TemplateManagerScreen(cid: String, onBack: () -> Unit) {
         val source = (stashed?.characters as? JsonArray)?.mapNotNull { it as? JsonObject }
             ?: Templates.importTemplate(g, t.o("data"))?.arr("characters") ?: emptyList()
         var picked by remember(t.s("id")) { mutableStateOf(source.indices.toSet()) }
+        var outfits by remember(t.s("id")) { mutableStateOf(emptySet<String>()) }   // 따로 가져올 의상 폴더 id
         val chosen = source.filterIndexed { i, _ -> i in picked }
+        fun extras(c: JsonObject) = c.arr("blocks").filter { it.s("type") == "folder" && it.s("name").filterNot { ch -> ch.isWhitespace() } != "기본의상" }
         AlertDialog(
-            onDismissRequest = { importing = null }, title = { Text("캐릭터 설정 가져오기") },
+            onDismissRequest = { importing = null },
+            title = { Column { Text("캐릭터 가져오기"); Text(t.s("name"), style = MaterialTheme.typography.bodySmall, color = Sgu.Sub) } },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
-                    Text("'${t.s("name")}'에서 가져올 캐릭터를 고르세요.", style = MaterialTheme.typography.bodyMedium)
                     source.forEachIndexed { i, c ->
-                        val gender = c.arr("blocks").firstOrNull { it.s("name").startsWith("성별") }?.s("name")
-                        Row(Modifier.fillMaxWidth().clickable { picked = if (i in picked) picked - i else picked + i }, verticalAlignment = Alignment.CenterVertically) {
-                            Checkbox(i in picked, { picked = if (i in picked) picked - i else picked + i })
-                            Text(listOfNotNull(c.s("name").ifBlank { "캐릭터 ${i + 1}" }, gender).joinToString(" · "), style = MaterialTheme.typography.bodyLarge)
+                        val on = i in picked
+                        val gb = c.arr("blocks").firstOrNull { ImageGenStore.isGenderBlock(it) }
+                        Column(Modifier.fillMaxWidth().padding(bottom = 8.dp).clip(RoundedCornerShape(16.dp))
+                            .border(1.dp, if (on) Sgu.Ink else Sgu.Line, RoundedCornerShape(16.dp))
+                            .clickable { picked = if (on) picked - i else picked + i }.padding(start = 4.dp, end = 12.dp, top = 2.dp, bottom = 6.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Checkbox(on, { picked = if (on) picked - i else picked + i })
+                                Text(c.s("name").ifBlank { "캐릭터 ${i + 1}" }, style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold), modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                if (gb != null) { val girl = ImageGenStore.isGirl(gb)
+                                    Text(if (girl) "girl" else "boy", style = MaterialTheme.typography.labelMedium, color = if (girl) Sgu.Ink else Sgu.Sub,
+                                        modifier = Modifier.clip(RoundedCornerShape(50)).background(if (girl) Sgu.AccentSoft else Sgu.Line.copy(alpha = 0.5f)).padding(horizontal = 10.dp, vertical = 3.dp)) }
+                            }
+                            val ex = extras(c)
+                            if (on && ex.isNotEmpty()) FlowRow(Modifier.padding(start = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                ex.forEach { f ->
+                                    val sel = f.s("id") in outfits
+                                    Text((if (sel) "✓ " else "+ ") + f.s("name"), style = MaterialTheme.typography.labelLarge, color = if (sel) Sgu.Card else Sgu.Ink,
+                                        modifier = Modifier.clip(RoundedCornerShape(50)).background(if (sel) Sgu.Ink else Sgu.Card).border(1.dp, if (sel) Sgu.Ink else Sgu.Line, RoundedCornerShape(50))
+                                            .clickable { outfits = if (sel) outfits - f.s("id") else outfits + f.s("id") }.padding(horizontal = 12.dp, vertical = 6.dp))
+                                }
+                            }
                         }
                     }
-                    if (stashed == null) Hint("이 캐릭터에서 쓴 적 없는 템플릿이라 '템플릿에 보존'을 켠 블록 텍스트만 들어 있어요.")
-                    Spacer(Modifier.height(12.dp))
-                    InkButton("바꾸기", onClick = {
-                        ImageGenStore.update(cid) { Templates.importCharacters(it, chosen, true, source.indices.filter { i -> i in picked }) }; importing = null
-                        Toast.makeText(ctx, "캐릭터 설정을 바꿨어요", Toast.LENGTH_SHORT).show()
-                    }, modifier = Modifier.fillMaxWidth(), enabled = chosen.isNotEmpty())
-                    Hint("고른 캐릭터를 지금 템플릿의 같은 자리 캐릭터에 맞춰서(성별이 다르면 같은 성별 캐릭터에), 이름이 같은 블록의 태그를 덮어써요. 프리셋 체크는 그대로예요. 의상 폴더는 기본의상만 가져와요.")
-                    Spacer(Modifier.height(8.dp))
-                    LineButton("뒤에 추가", onClick = {
-                        ImageGenStore.update(cid) { Templates.importCharacters(it, chosen, false) }; importing = null
-                        Toast.makeText(ctx, "캐릭터를 추가했어요", Toast.LENGTH_SHORT).show()
-                    }, modifier = Modifier.fillMaxWidth())
-                    Hint("고른 캐릭터를 지금 캐릭터들 뒤에 새로 넣어요.")
+                    Hint(if (source.any { extras(it).isNotEmpty() }) "의상은 기본의상만 가져와요. 다른 의상은 눌러서 고르세요." else "의상은 기본의상만 가져와요.")
+                    if (stashed == null) Hint("처음 쓰는 템플릿이라 '템플릿에 보존'한 블록 태그만 들어 있어요.")
+                    Spacer(Modifier.height(10.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        InkButton("바꾸기", onClick = {
+                            ImageGenStore.update(cid) { Templates.importCharacters(it, chosen, true, source.indices.filter { i -> i in picked }, outfits) }; importing = null
+                            Toast.makeText(ctx, "캐릭터 설정을 바꿨어요", Toast.LENGTH_SHORT).show()
+                        }, modifier = Modifier.weight(1f), enabled = chosen.isNotEmpty())
+                        LineButton("뒤에 추가", onClick = {
+                            if (chosen.isNotEmpty()) {
+                                ImageGenStore.update(cid) { Templates.importCharacters(it, chosen, false, keepFolders = outfits) }; importing = null
+                                Toast.makeText(ctx, "캐릭터를 추가했어요", Toast.LENGTH_SHORT).show()
+                            }
+                        }, modifier = Modifier.weight(1f))
+                    }
+                    Hint("바꾸기: 같은 자리·같은 성별 캐릭터의 태그를 덮어써요(프리셋 체크는 그대로). 뒤에 추가: 새 캐릭터로 넣어요.")
                 }
             },
-            confirmButton = { TextButton(onClick = { importing = null }) { Text("취소", color = Sgu.Sub) } }, containerColor = Sgu.Card,
+            confirmButton = { TextButton(onClick = { importing = null }) { Text("닫기", color = Sgu.Sub) } }, containerColor = Sgu.Card,
         )
     }
 }
