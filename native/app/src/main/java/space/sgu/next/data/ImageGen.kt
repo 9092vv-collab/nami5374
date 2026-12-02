@@ -960,7 +960,9 @@ object ImageGenStore {
             val tb = t.arr("blocks")
             // 가져올 쪽도 의상 구조로 맞춘 뒤 비교 (탈의 폴더 → 상반신(탈의)·하반신(탈의) 고정 블록)
             val src2 = outfitChar(src).first
-            val sb = src2.arr("blocks")
+            // 의상 폴더는 기본의상만 (다른 의상은 '의상 가져오기'로 따로). 대상의 다른 의상 폴더는 그대로 둠
+            val sb = Templates.onlyBaseOutfit(src2.arr("blocks"))
+            val keepOwn = tb.filter { it !in Templates.onlyBaseOutfit(tb) }.map { it.s("id") }.toSet()
             // 이름 + 들어 있는 폴더 이름으로 맞춤 (기본의상/상의 ≠ 탈의/상의).
             // 띄어쓰기·대소문자와 ":" 뒤는 무시 (성별 = 성별:여, 가슴크기 = 가슴 크기) → 프리셋 연결 유지
             fun norm(n: String) = n.substringBefore(':').filterNot { it.isWhitespace() }.lowercase()
@@ -978,6 +980,7 @@ object ImageGenStore {
                 folderMap[f.s("id")] = m?.s("id") ?: newId("gb")
             }
             for (b in tb) {
+                if (b.s("id") in keepOwn) { out.add(b); continue }
                 val m = sb.firstOrNull { key(it) == key(b) && (it.s("type") == "folder") == (b.s("type") == "folder") && it.s("id") !in used }
                 if (m != null) { used.add(m.s("id")); out.add(if (b.s("type") == "folder") b else b.with("name" to JsonPrimitive(if (isBase(tb, b)) b.s("name") else m.s("name")), "text" to JsonPrimitive(m.s("text")), "type" to JsonPrimitive(if (isSlot(b)) "slot" else m.s("type").ifBlank { "prompt" }))) }
                 // src에 없는 블록·폴더는 지움
@@ -1007,6 +1010,21 @@ object ImageGenStore {
                 } }
         }
         return name
+    }
+
+    /** 다른 캐릭터의 의상 폴더 하나를 [targetId]에 복사. 이름이 같은 폴더가 있으면 그 안을 바꿈. 폴더 이름. */
+    fun copyOutfit(cid: String, targetId: String, src: JsonObject, folderId: String): String {
+        val sf = src.arr("blocks").firstOrNull { it.s("id") == folderId && it.s("type") == "folder" } ?: return ""
+        val kids = src.arr("blocks").filter { it.sOrNull("folderId") == folderId && it.s("type") != "folder" }
+        fun n(x: JsonObject) = x.s("name").filterNot { it.isWhitespace() }
+        patchBlocks(cid, targetId) { l ->
+            val same = l.firstOrNull { it.s("type") == "folder" && n(it) == n(sf) }
+            val fid = same?.s("id") ?: newId("gb")
+            if (same != null) l.removeAll { it.sOrNull("folderId") == fid && it.s("type") != "folder" }
+            else l.add(sf.with("id" to JsonPrimitive(fid)))
+            kids.forEach { k -> l.add(k.with("id" to JsonPrimitive(newId("gb")), "folderId" to JsonPrimitive(fid))) }
+        }
+        return sf.s("name")
     }
 
     fun thumb(preset: JsonObject?): JsonObject? = preset?.arr("images")?.let { l -> l.firstOrNull { it.b("selected") } ?: l.lastOrNull() }

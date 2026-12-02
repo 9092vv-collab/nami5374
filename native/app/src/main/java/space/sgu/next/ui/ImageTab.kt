@@ -938,6 +938,7 @@ fun SeedButton(cid: String) {
 private fun ImportLookDialog(cid: String, target: String? = null, onDismiss: () -> Unit) {
     val ctx = androidx.compose.ui.platform.LocalContext.current
     var bot by remember { mutableStateOf<space.sgu.next.data.CharMeta?>(null) }
+    var chosen by remember { mutableStateOf<JsonObject?>(null) }   // 덮어쓰기: 고른 캐릭터 (외형 + 의상 폴더 따로)
     val self = remember { space.sgu.next.data.CharacterStore.items.firstOrNull { it.id == cid } }
     val bots = remember { (if (target != null) listOfNotNull(self) else emptyList()) + space.sgu.next.data.CharacterStore.items.filter { it.id != cid } }
     val tName = target?.let { t -> ImageGenStore.load(cid).arr("characters").firstOrNull { it.s("id") == t }?.s("name") }
@@ -952,18 +953,37 @@ private fun ImportLookDialog(cid: String, target: String? = null, onDismiss: () 
             } else ImageGenStore.load(b.id).arr("characters").filter { it.s("id") != target }.map { c ->
                 val blocks = c.arr("blocks").filter { it.s("type") != "folder" }
                 "${c.s("name").ifBlank { "(이름 없음)" }}  ·  블록 ${blocks.size}개" to {
-                    if (target != null) {
-                        val name = ImageGenStore.overwriteLook(cid, target, c)
-                        android.widget.Toast.makeText(ctx, "'$name' 외형으로 덮어썼어요 (프리셋 연결은 그대로)", android.widget.Toast.LENGTH_SHORT).show()
-                    } else {
+                    if (target != null) chosen = c
+                    else {
                         val name = ImageGenStore.importCharacter(cid, c, b.name)
                         android.widget.Toast.makeText(ctx, "'$name' 외형을 가져왔어요", android.widget.Toast.LENGTH_SHORT).show()
+                        onDismiss()
                     }
-                    onDismiss()
                 }
             }
-            Column {
-                if (target != null && b == null) Text("블록은 이름으로 맞춰서 내용만 바꿔요. 프리셋에서 켜고 끈 상태는 그대로예요. 맞는 이름이 없는 블록은 새로 추가되고(프리셋에선 꺼짐), 고른 외형에 없는 블록은 지워져요.",
+            val ch = chosen
+            if (ch != null && target != null) {
+                val extra = ch.arr("blocks").filter { it.s("type") == "folder" && it.s("name").filterNot { c2 -> c2.isWhitespace() } != "기본의상" }
+                Column(Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState())) {
+                    InkButton("외형 덮어쓰기", {
+                        val name = ImageGenStore.overwriteLook(cid, target, ch)
+                        android.widget.Toast.makeText(ctx, "'$name' 외형으로 덮어썼어요 (프리셋 연결은 그대로)", android.widget.Toast.LENGTH_SHORT).show()
+                        onDismiss()
+                    }, Modifier.fillMaxWidth())
+                    Text("기본 블록과 기본의상만 덮어써요. 이 캐릭터가 원래 갖고 있던 다른 의상 폴더는 그대로 남아요.", style = MaterialTheme.typography.bodySmall, color = Sgu.Sub, modifier = Modifier.padding(top = 6.dp, bottom = 14.dp))
+                    Text("의상 폴더 따로 가져오기", style = MaterialTheme.typography.labelLarge, color = Sgu.Sub, modifier = Modifier.padding(bottom = 6.dp))
+                    if (extra.isEmpty()) Text("가져올 다른 의상 폴더가 없어요.", style = MaterialTheme.typography.bodySmall, color = Sgu.Sub)
+                    extra.forEach { f ->
+                        val n = ch.arr("blocks").count { it.sOrNull("folderId") == f.s("id") }
+                        LineButton("+ ${f.s("name")} (${n})", {
+                            val fn = ImageGenStore.copyOutfit(cid, target, ch, f.s("id"))
+                            android.widget.Toast.makeText(ctx, "'$fn' 의상을 가져왔어요", android.widget.Toast.LENGTH_SHORT).show()
+                        }, Modifier.fillMaxWidth().padding(bottom = 6.dp))
+                    }
+                    Text("같은 이름의 의상 폴더가 있으면 그 안의 블록을 바꿔요. 여러 개 눌러도 돼요.", style = MaterialTheme.typography.bodySmall, color = Sgu.Sub)
+                }
+            } else Column {
+                if (target != null && b == null) Text("블록은 이름으로 맞춰서 내용만 바꿔요. 프리셋에서 켜고 끈 상태는 그대로예요. 맞는 이름이 없는 블록은 새로 추가되고(프리셋에선 꺼짐), 고른 외형에 없는 블록은 지워져요. 다음 화면에서 다른 의상 폴더를 따로 가져올 수 있어요.",
                     style = MaterialTheme.typography.bodySmall, color = Sgu.Sub, modifier = Modifier.padding(bottom = 8.dp))
                 if (rows.isEmpty()) Text("가져올 봇이 없어요.", color = Sgu.Sub)
                 else LazyColumn(Modifier.heightIn(max = 420.dp)) {
@@ -973,7 +993,7 @@ private fun ImportLookDialog(cid: String, target: String? = null, onDismiss: () 
                 }
             }
         },
-        confirmButton = { if (bot != null) TextButton(onClick = { bot = null }) { Text("봇 다시 고르기", color = Sgu.Ink) } },
+        confirmButton = { if (chosen != null) TextButton(onClick = { chosen = null }) { Text("캐릭터 다시 고르기", color = Sgu.Ink) } else if (bot != null) TextButton(onClick = { bot = null }) { Text("봇 다시 고르기", color = Sgu.Ink) } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("닫기", color = Sgu.Sub) } },
     )
 }
