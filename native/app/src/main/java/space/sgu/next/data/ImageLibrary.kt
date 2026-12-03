@@ -52,13 +52,15 @@ object Templates {
         return buildJsonObject {
             put("name", JsonPrimitive(g.s("templateName")))
             put("characters", JsonArray(chars.mapIndexed { i, c ->
+                // 남캐는 어디서 쓰든 같으니 블록 태그를 늘 함께 저장 (보존 표시가 없어도)
+                val male = c.arr("blocks").firstOrNull { ImageGenStore.isGenderBlock(it) }?.let { !ImageGenStore.isGirl(it) } == true
                 buildJsonObject {
                     put("id", JsonPrimitive("c${i + 1}")); put("name", JsonPrimitive("character ${i + 1}"))
                     put("size", c.o("size") ?: ImageGenStore.size())
                     put("blocks", JsonArray(onlyBaseOutfit(c.arr("blocks")).mapIndexed { j, b ->
                         buildJsonObject {
                             put("id", JsonPrimitive("c${i + 1}b${j + 1}")); put("name", JsonPrimitive(b.s("name"))); put("type", JsonPrimitive(b.s("type").ifBlank { "prompt" }.let { if (it == "slot") "prompt" else it }))
-                            if (b.b("keep")) { put("keep", JsonPrimitive(true)); put("text", JsonPrimitive(b.s("text"))) }
+                            if (b.b("keep") || (male && b.s("type") != "folder")) { put("keep", JsonPrimitive(true)); put("text", JsonPrimitive(b.s("text"))) }
                             b.sOrNull("folderId")?.let { f -> bMap[f]?.let { put("folderId", JsonPrimitive(it)) } }
                         }
                     }))
