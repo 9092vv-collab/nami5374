@@ -50,6 +50,15 @@ import space.sgu.next.data.CharacterStore
 /** PC판에서 true (desktop/DesktopMain.kt가 켬). 폰 화면처럼 한 화면만 쓰고, 스와이프 대신 탭을 늘 보여 줌. */
 object Platform { @JvmStatic var desktop = false }
 
+/** PC판에서만 채워지는 연결 (안드로이드에선 비어 있음). */
+object DesktopHooks {
+    /** 숨기기/보이기 단축키 표시 (예: Ctrl+Alt+A). null이면 기능 없음. */
+    var hideKey by androidx.compose.runtime.mutableStateOf<String?>(null)
+    /** (Windows 단축키 조합: 1 Alt · 2 Ctrl · 4 Shift, 키 코드) 저장. */
+    var setHideKey: ((mods: Int, vk: Int) -> Unit)? = null
+    var keyName: ((vk: Int) -> String)? = null
+}
+
 /** Unfolded Fold 8 (and tablets / landscape) → side rail + two panes. */
 @Composable
 fun isWide(): Boolean = !Platform.desktop && LocalConfiguration.current.screenWidthDp >= 600

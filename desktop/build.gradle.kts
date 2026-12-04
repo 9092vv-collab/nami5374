@@ -26,6 +26,7 @@ dependencies {
     implementation("org.jetbrains.androidx.navigation:navigation-compose:2.9.0-beta03")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.8.1")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-swing:1.10.2")
+    implementation("net.java.dev.jna:jna-platform:5.15.0")   // 어디서든 단축키 (RegisterHotKey)
 }
 
 compose.desktop {

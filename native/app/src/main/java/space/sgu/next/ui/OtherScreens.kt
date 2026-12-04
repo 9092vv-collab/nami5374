@@ -12,6 +12,22 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.foundation.focusable
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isAltPressed
+import androidx.compose.ui.input.key.isShiftPressed
+import androidx.compose.material.icons.outlined.Keyboard
+import androidx.compose.foundation.border
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.Box
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.material.icons.outlined.AttachFile
 import androidx.compose.material.icons.outlined.Backup
 import androidx.compose.material.icons.outlined.Description
@@ -69,6 +85,7 @@ import space.sgu.next.data.sOrNull
 fun SettingsScreen(open: (String) -> Unit) {
     val scroll = TopAppBarDefaults.enterAlwaysScrollBehavior(rememberTopAppBarState())
     var editingCreator by remember { mutableStateOf(false) }
+    var hideKeyOpen by remember { mutableStateOf(false) }
     var editingUser by remember { mutableStateOf(false) }
     val procs = SettingsStore.root.o("processors")
     val mainModel = SettingsStore.model(procs.o("main").sOrNull("modelId"))
@@ -107,6 +124,11 @@ fun SettingsScreen(open: (String) -> Unit) {
             item { GroupRow(1, 3, "되돌리기 버튼을 프로젝트명 아래에 표시", subtitle = "켜면 채팅 입력창 옆 대신 상단 프로젝트명 아래로 이동합니다.",
                 trailing = { SguSwitch(SettingsStore.root.b("undoUnderTitle")) { v -> SettingsStore.update { it["undoUnderTitle"] = JsonPrimitive(v) } } }) }
             item { GroupRow(2, 3, "저장된 캐릭터", subtitle = "${CharacterStore.items.size}개 · 폴더 ${CharacterStore.folders.size}개", icon = Icons.Outlined.Folder) }
+            if (Platform.desktop && DesktopHooks.setHideKey != null) {
+                item { SectionLabel("PC") }
+                item { GroupRow(0, 1, "숨기기 / 보이기", subtitle = "단축키 ${DesktopHooks.hideKey ?: "Ctrl+Alt+A"} · 어디서든 누르면 창을 작업표시줄까지 숨기고, 다시 누르면 맨 앞으로 불러와요. 숨겨도 백그라운드에서 계속 동작해요.",
+                    icon = Icons.Outlined.Keyboard, onClick = { hideKeyOpen = true }) }
+            }
             item { SectionLabel("기타") }
             item { GroupRow(0, 4, "백업 · 복원", subtitle = "드라이브 백업 · 설정 JSON 내보내기/가져오기", icon = Icons.Outlined.Backup, onClick = { open("backup") }) }
             item { GroupRow(1, 4, "백그라운드 작업 · 웹 검색", subtitle = if (SettingsStore.root.o("background").b("foregroundService", true)) "포그라운드 서비스 켜짐" else "포그라운드 서비스 꺼짐", icon = Icons.Outlined.Notifications, onClick = { open("background") }) }
@@ -124,5 +146,48 @@ fun SettingsScreen(open: (String) -> Unit) {
             onDismiss = { editingUser = false }) { v -> SettingsStore.update { it["userName"] = JsonPrimitive(v.trim()) } }
         if (editingCreator) NameDialog("제작자 이름", SettingsStore.root.s("creatorName"), "비워 두면 새 프로젝트의 제작자도 비어 있습니다",
             onDismiss = { editingCreator = false }) { v -> SettingsStore.update { it["creatorName"] = JsonPrimitive(v.trim()) } }
+        if (hideKeyOpen) HideKeyDialog { hideKeyOpen = false }
     }
+}
+
+/** PC판: 숨기기/보이기 단축키 고르기 (누른 조합을 그대로 받음). */
+@Composable
+private fun HideKeyDialog(onDismiss: () -> Unit) {
+    var mods by remember { mutableStateOf(0) }
+    var vk by remember { mutableStateOf(0) }
+    val fr = remember { androidx.compose.ui.focus.FocusRequester() }
+    LaunchedEffect(Unit) { runCatching { fr.requestFocus() } }
+    fun label(m: Int, k: Int) = buildString {
+        if (m and 2 != 0) append("Ctrl+"); if (m and 1 != 0) append("Alt+"); if (m and 4 != 0) append("Shift+")
+        append(DesktopHooks.keyName?.invoke(k) ?: "#$k")
+    }
+    val modKeys = setOf(16, 17, 18, 157, 524, 20)   // Shift Ctrl Alt Meta Win CapsLock
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("숨기기 / 보이기 단축키") },
+        text = {
+            Column {
+                Text("지금: ${DesktopHooks.hideKey ?: "Ctrl+Alt+A"}", style = MaterialTheme.typography.bodyMedium, color = Sgu.Sub)
+                Box(Modifier.padding(top = 12.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp)).border(2.dp, Sgu.Ink, RoundedCornerShape(16.dp))
+                    .focusRequester(fr).focusable()
+                    .onPreviewKeyEvent { e ->
+                        if (e.type != androidx.compose.ui.input.key.KeyEventType.KeyDown) return@onPreviewKeyEvent true
+                        val k = e.key.nativeKeyCode
+                        if (k !in modKeys) {
+                            mods = (if (e.isCtrlPressed) 2 else 0) or (if (e.isAltPressed) 1 else 0) or (if (e.isShiftPressed) 4 else 0)
+                            vk = k
+                        }
+                        true
+                    }.padding(vertical = 22.dp), contentAlignment = Alignment.Center) {
+                    Text(if (vk == 0) "여기서 새 단축키를 누르세요" else label(mods, vk), style = MaterialTheme.typography.titleMedium, color = if (vk == 0) Sgu.Sub else Sgu.Ink)
+                }
+                Text("Ctrl · Alt · Shift 중 하나 이상과 함께 눌러 주세요.", style = MaterialTheme.typography.bodySmall, color = Sgu.Sub, modifier = Modifier.padding(top = 8.dp))
+                Text("기본값(Ctrl+Alt+A)으로", style = MaterialTheme.typography.bodyMedium, color = Sgu.Accent,
+                    modifier = Modifier.padding(top = 10.dp).clickable { DesktopHooks.setHideKey?.invoke(3, 65); onDismiss() })
+            }
+        },
+        confirmButton = { TextButton(onClick = { DesktopHooks.setHideKey?.invoke(mods, vk); onDismiss() }, enabled = vk != 0 && mods != 0) { Text("저장", color = if (vk != 0 && mods != 0) Sgu.Ink else Sgu.Sub) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("취소", color = Sgu.Sub) } },
+        containerColor = Sgu.Bg,
+    )
 }

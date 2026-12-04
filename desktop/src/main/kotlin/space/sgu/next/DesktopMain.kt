@@ -27,6 +27,7 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.Configuration
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Tray
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
@@ -41,6 +42,15 @@ object DesktopApp {
     val dataDir: File = (System.getenv("APPDATA")?.let { File(it, "Nami next") } ?: File(System.getProperty("user.home"), ".nami-next")).apply { mkdirs() }
     val ctx = android.content.Context(dataDir)
     var frame: java.awt.Frame? = null
+    /** 창 보이기 (false면 작업표시줄에서도 사라지고 백그라운드로 계속 동작). */
+    var visible by mutableStateOf(true)
+    fun toggle() { visible = !visible }
+    /** 숨겼다가 다시 보일 때 맨 앞으로. */
+    fun bringToFront() {
+        val f = frame ?: return
+        if (f.extendedState and java.awt.Frame.ICONIFIED != 0) f.extendedState = f.extendedState and java.awt.Frame.ICONIFIED.inv()
+        f.isAlwaysOnTop = true; f.toFront(); f.requestFocus(); f.isAlwaysOnTop = false
+    }
 }
 
 /** 안드로이드 Toast 대신 창 아래에 잠깐 뜨는 알림. */
@@ -82,11 +92,21 @@ fun main() {
     space.sgu.next.data.StyleLibrary.init(c)
     space.sgu.next.data.Workshop.init(c)
     space.sgu.next.data.References.init(c)
+    DesktopHotkey.onHotkey = { DesktopApp.toggle() }
+    DesktopHotkey.start()
     application {
         val state = rememberWindowState(width = 1280.dp, height = 860.dp)
-        Window(onCloseRequest = ::exitApplication, state = state, title = "Nami next",
+        // 작업표시줄 옆 알림 영역 아이콘: 숨겨 둔 동안에도 보이기·종료
+        Tray(icon = androidx.compose.ui.graphics.vector.rememberVectorPainter(androidx.compose.material.icons.Icons.Filled.AutoAwesome),
+            tooltip = "Nami next (${DesktopHotkey.label()})", onAction = { DesktopApp.toggle() },
+            menu = {
+                Item(if (DesktopApp.visible) "숨기기" else "보이기", onClick = { DesktopApp.toggle() })
+                Item("종료", onClick = ::exitApplication)
+            })
+        Window(onCloseRequest = ::exitApplication, state = state, title = "Nami next", visible = DesktopApp.visible,
             onPreviewKeyEvent = { e -> if (e.type == KeyEventType.KeyDown && e.key == Key.Escape) DesktopBack.back() else false }) {
             DesktopApp.frame = window
+            LaunchedEffect(DesktopApp.visible) { if (DesktopApp.visible) { delay(60); DesktopApp.bringToFront() } }
             BoxWithConstraints(Modifier.fillMaxSize()) {
                 CompositionLocalProvider(LocalConfiguration provides Configuration(maxWidth.value.toInt(), maxHeight.value.toInt())) {
                     SguTheme { SguApp() }
