@@ -322,6 +322,15 @@ object SettingsStore {
             CharacterStore.importTexts(c).also { Workshop.forgetAll(); ImageGenStore.forgetAll() }
         } ?: 0
         root = migrate(JsonObject(obj - "_characters" - "_secrets"))
+        // 키 목록에 없는 프로바이더 키도 목록에 올려 둠 (화면 표시·다음 백업용)
+        val listed = keys.map { it.s("id") }.toSet()
+        val missing = providers.mapNotNull { p -> p.sOrNull("keyId")?.takeIf { it !in listed && Secrets.get(it) != null }?.let { it to p } }.distinctBy { it.first }
+        if (missing.isNotEmpty()) root = root.with("keys" to JsonArray(keys + missing.map { (id, p) ->
+            buildJsonObject {
+                put("id", JsonPrimitive(id)); put("label", JsonPrimitive("${p.s("name")} 키"))
+                put("hint", JsonPrimitive(Secrets.get(id)?.trim()?.takeLast(4) ?: "")); put("createdAt", JsonPrimitive(System.currentTimeMillis()))
+            }
+        }))
         scheduleSave()
         return ImportResult(providers.size, models.size, keyCount, chars)
     }
@@ -332,7 +341,9 @@ object SettingsStore {
 
     private fun exportBackup0(includeKeys: Boolean): JsonObject {
         val out = if (includeKeys) {
-            root.with("_secrets" to JsonObject(keys.mapNotNull { k -> Secrets.get(k.s("id"))?.let { k.s("id") to JsonPrimitive(it) } }.toMap()))
+            // 키 목록 + 프로바이더가 가리키는 키 전부 (목록에서 빠져 있어도 프로바이더가 쓰는 키는 함께: NAI 키 누락 방지)
+            val ids = (keys.map { it.s("id") } + providers.mapNotNull { it.sOrNull("keyId") }).filter { it.isNotBlank() }.distinct()
+            root.with("_secrets" to JsonObject(ids.mapNotNull { id -> Secrets.get(id)?.let { id to JsonPrimitive(it) } }.toMap()))
         } else {
             root.with(
                 "keys" to JsonArray(emptyList()),
