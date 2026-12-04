@@ -337,6 +337,23 @@ fun ProviderScreen(id: String, open: (String) -> Unit, onBack: () -> Unit) {
                     runCheck()
                 }
             }, placeholder = "{ \"type\": \"service_account\", … }", singleLine = false)
+            if (SettingsStore.keyHint(p) != null) {
+                Spacer(Modifier.height(8.dp))
+                LineButton("서비스 계정 JSON 복사", onClick = {
+                    val pk = space.sgu.next.data.Secrets.get(p.sOrNull("keyId"))
+                    if (pk.isNullOrEmpty()) Toast.makeText(ctx, "저장된 키를 읽지 못했어요", Toast.LENGTH_SHORT).show()
+                    else {
+                        // 다른 기기의 '서비스 계정 JSON 붙여넣기' 칸에 그대로 넣으면 되는 모양
+                        val json = kotlinx.serialization.json.buildJsonObject {
+                            put("type", JsonPrimitive("service_account")); put("project_id", JsonPrimitive(v.s("projectId")))
+                            put("client_email", JsonPrimitive(v.s("clientEmail"))); put("private_key", JsonPrimitive(pk))
+                        }.toString()
+                        (ctx.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager)
+                            .setPrimaryClip(android.content.ClipData.newPlainText("Vertex service account", json))
+                        Toast.makeText(ctx, "서비스 계정 JSON을 복사했어요", Toast.LENGTH_SHORT).show()
+                    }
+                })
+            }
         } else if (p.s("auth") != "none") {
             val hint = SettingsStore.keyHint(p)
             FieldLabel(if (p.s("preset") == "copilot") "GitHub 토큰" else "API 키" + if (hint != null) " · 저장됨 ····$hint" else "")
