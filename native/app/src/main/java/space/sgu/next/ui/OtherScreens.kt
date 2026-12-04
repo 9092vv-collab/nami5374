@@ -172,8 +172,8 @@ private fun HideKeyDialog(onDismiss: () -> Unit) {
                     .focusRequester(fr).focusable()
                     .onPreviewKeyEvent { e ->
                         if (e.type != androidx.compose.ui.input.key.KeyEventType.KeyDown) return@onPreviewKeyEvent true
-                        val k = e.key.nativeKeyCode
-                        if (k !in modKeys) {
+                        val k = DesktopHooks.vkOf?.invoke(e) ?: 0
+                        if (k != 0 && k !in modKeys) {
                             mods = (if (e.isCtrlPressed) 2 else 0) or (if (e.isAltPressed) 1 else 0) or (if (e.isShiftPressed) 4 else 0)
                             vk = k
                         }

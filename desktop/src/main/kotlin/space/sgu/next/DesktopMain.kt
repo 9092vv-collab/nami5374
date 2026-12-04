@@ -28,6 +28,7 @@ import androidx.compose.ui.platform.Configuration
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Tray
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
@@ -97,7 +98,7 @@ fun main() {
     application {
         val state = rememberWindowState(width = 1280.dp, height = 860.dp)
         // 작업표시줄 옆 알림 영역 아이콘: 숨겨 둔 동안에도 보이기·종료
-        Tray(icon = androidx.compose.ui.graphics.vector.rememberVectorPainter(androidx.compose.material.icons.Icons.Filled.AutoAwesome),
+        Tray(icon = androidx.compose.ui.graphics.vector.rememberVectorPainter(androidx.compose.material.icons.Icons.Filled.AutoAwesome.let { it }),
             tooltip = "Nami next (${DesktopHotkey.label()})", onAction = { DesktopApp.toggle() },
             menu = {
                 Item(if (DesktopApp.visible) "숨기기" else "보이기", onClick = { DesktopApp.toggle() })

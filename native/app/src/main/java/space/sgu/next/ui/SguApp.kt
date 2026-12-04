@@ -57,6 +57,8 @@ object DesktopHooks {
     /** (Windows 단축키 조합: 1 Alt · 2 Ctrl · 4 Shift, 키 코드) 저장. */
     var setHideKey: ((mods: Int, vk: Int) -> Unit)? = null
     var keyName: ((vk: Int) -> String)? = null
+    /** 눌린 키의 키 코드 (PC: AWT VK). */
+    var vkOf: ((androidx.compose.ui.input.key.KeyEvent) -> Int)? = null
 }
 
 /** Unfolded Fold 8 (and tablets / landscape) → side rail + two panes. */

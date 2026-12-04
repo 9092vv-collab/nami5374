@@ -35,6 +35,7 @@ object DesktopHotkey {
         space.sgu.next.ui.DesktopHooks.hideKey = label()
         space.sgu.next.ui.DesktopHooks.keyName = { java.awt.event.KeyEvent.getKeyText(it) }
         space.sgu.next.ui.DesktopHooks.setHideKey = { m, k -> set(m, k) }
+        space.sgu.next.ui.DesktopHooks.vkOf = { e -> (e.nativeKeyEvent as? java.awt.event.KeyEvent)?.keyCode ?: 0 }
         if (!System.getProperty("os.name").orEmpty().startsWith("Windows")) return
         thread(isDaemon = true, name = "nami-hotkey") {
             val u = runCatching { User32.INSTANCE }.getOrNull() ?: return@thread
