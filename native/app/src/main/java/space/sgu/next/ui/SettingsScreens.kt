@@ -354,6 +354,15 @@ fun ProviderScreen(id: String, open: (String) -> Unit, onBack: () -> Unit) {
                         runCheck()
                     }
                 }, enabled = keyInput.isNotBlank())
+                if (SettingsStore.keyHint(p) != null) LineButton("키 복사", onClick = {
+                    val k = space.sgu.next.data.Secrets.get(p.sOrNull("keyId"))
+                    if (k.isNullOrEmpty()) Toast.makeText(ctx, "저장된 키를 읽지 못했어요", Toast.LENGTH_SHORT).show()
+                    else {
+                        (ctx.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager)
+                            .setPrimaryClip(android.content.ClipData.newPlainText("API key", k))
+                        Toast.makeText(ctx, "키를 복사했어요", Toast.LENGTH_SHORT).show()
+                    }
+                })
                 if (SettingsStore.keyHint(p) != null) LineButton("키 삭제", onClick = { SettingsStore.removeProviderKey(id); check = null to "" })
             }
             LineButton("연결 확인", onClick = { runCheck() }, icon = Icons.Outlined.Sync)
