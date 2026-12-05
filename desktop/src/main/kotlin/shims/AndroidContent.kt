@@ -31,6 +31,9 @@ class ContentResolver {
     fun openOutputStream(u: Uri, mode: String): OutputStream? = file(u).also { it.parentFile?.mkdirs() }.outputStream()
     fun query(u: Uri, projection: Array<String>?, selection: String?, args: Array<String>?, sort: String?): Cursor? =
         Cursor(listOf(file(u).name))
+    fun getType(u: Uri): String? = when (file(u).extension.lowercase()) {
+        "png" -> "image/png"; "jpg", "jpeg" -> "image/jpeg"; "webp" -> "image/webp"; "gif" -> "image/gif"; "bmp" -> "image/bmp"; else -> null
+    }
     fun takePersistableUriPermission(u: Uri, flags: Int) {}
     fun releasePersistableUriPermission(u: Uri, flags: Int) {}
 }
@@ -62,14 +65,38 @@ class SharedPreferences(private val f: File) {
     }
 }
 
-class ClipData private constructor(val text: String) {
-    companion object { fun newPlainText(label: CharSequence?, text: CharSequence): ClipData = ClipData(text.toString()) }
+class ClipData private constructor(val text: String, private val uri: android.net.Uri? = null) {
+    class Item(val text: CharSequence?, val uri: android.net.Uri?)
+    val itemCount: Int get() = 1
+    fun getItemAt(i: Int) = Item(text, uri)
+    companion object {
+        fun newPlainText(label: CharSequence?, text: CharSequence): ClipData = ClipData(text.toString())
+        fun newUri(u: android.net.Uri): ClipData = ClipData("", u)
+    }
 }
 
 class ClipboardManager {
     fun setPrimaryClip(c: ClipData) {
         runCatching { java.awt.Toolkit.getDefaultToolkit().systemClipboard.setContents(java.awt.datatransfer.StringSelection(c.text), null) }
     }
+    /** 클립보드에 이미지(캡처)가 있으면 임시 PNG 파일로, 아니면 글자. */
+    val primaryClip: ClipData?
+        get() = runCatching {
+            val cb = java.awt.Toolkit.getDefaultToolkit().systemClipboard
+            if (cb.isDataFlavorAvailable(java.awt.datatransfer.DataFlavor.imageFlavor)) {
+                val img = cb.getData(java.awt.datatransfer.DataFlavor.imageFlavor) as java.awt.Image
+                val bi = java.awt.image.BufferedImage(img.getWidth(null), img.getHeight(null), java.awt.image.BufferedImage.TYPE_INT_ARGB)
+                bi.createGraphics().apply { drawImage(img, 0, 0, null); dispose() }
+                val f = File.createTempFile("clip-", ".png").apply { deleteOnExit() }
+                javax.imageio.ImageIO.write(bi, "png", f)
+                ClipData.newUri(android.net.Uri.fromFile(f))
+            } else if (cb.isDataFlavorAvailable(java.awt.datatransfer.DataFlavor.javaFileListFlavor)) {
+                // 탐색기에서 복사한 이미지 파일
+                @Suppress("UNCHECKED_CAST")
+                val files = cb.getData(java.awt.datatransfer.DataFlavor.javaFileListFlavor) as List<File>
+                files.firstOrNull()?.let { ClipData.newUri(android.net.Uri.fromFile(it)) }
+            } else (cb.getData(java.awt.datatransfer.DataFlavor.stringFlavor) as? String)?.let { ClipData.newPlainText("", it) }
+        }.getOrNull()
 }
 
 open class Intent {

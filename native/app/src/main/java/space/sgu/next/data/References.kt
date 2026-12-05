@@ -202,9 +202,11 @@ object References {
     }.getOrNull()
 
     /** Images are re-saved (max 2048px) like the original normalizeImage; text files keep their body; other files only name + memo. */
-    fun addFile(c: Context, u: Uri, folderId: String? = null, sessionOf: String? = null): JsonObject? = runCatching {
-        val name = displayName(c, u)
+    fun addFile(c: Context, u: Uri, folderId: String? = null, sessionOf: String? = null, forceImage: Boolean = false): JsonObject? = runCatching {
+        var name = displayName(c, u)
         var ext = name.substringAfterLast('.', "bin").lowercase().let { if (it == "jpeg") "jpg" else it }
+        // 클립보드 이미지: 이름에 확장자가 없어도 이미지로
+        if (forceImage && ext !in IMAGE_EXT) { ext = "png"; name = "붙여넣은 이미지.png" }
         val id = Scripts.newId("ref")
         var kind = "file"
         val tmp = File(c.cacheDir, "ref-in-${System.nanoTime()}")

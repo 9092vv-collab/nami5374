@@ -10,6 +10,8 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.automirrored.outlined.LibraryBooks
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.AttachFile
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.material.icons.outlined.ContentPaste
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.Group
 import space.sgu.next.data.CharacterStore
@@ -215,6 +217,9 @@ fun WorkshopPage(cid: String, openFieldTab: (String) -> Unit, openRoute: (String
                 if (input.isEmpty()) Text("캐릭터에게 적용할 명령을 입력", color = Sgu.Sub, style = MaterialTheme.typography.bodyLarge, maxLines = 1)
                 BasicTextField(value = input, onValueChange = { input = it }, maxLines = 6, textStyle = MaterialTheme.typography.bodyLarge.copy(color = Sgu.Ink),
                     cursorBrush = SolidColor(Sgu.Ink), modifier = Modifier.fillMaxWidth().onPreviewKeyEvent { e ->
+                        // PC판: Ctrl+V에 이미지가 있으면 첨부로 (글자면 평소처럼 붙여넣기)
+                        if (Platform.desktop && e.isCtrlPressed && e.key == androidx.compose.ui.input.key.Key.V && e.type == androidx.compose.ui.input.key.KeyEventType.KeyDown
+                            && pasteClipboardImage(ctx, cid)) return@onPreviewKeyEvent true
                         // PC판: Enter = 보내기, Shift+Enter = 줄바꿈. 한글 조합이 먼저 끝나도록 잠깐 기다렸다가 보냄.
                         if (!Platform.desktop || e.key != androidx.compose.ui.input.key.Key.Enter || e.isShiftPressed) return@onPreviewKeyEvent false
                         if (e.type == androidx.compose.ui.input.key.KeyEventType.KeyDown && !busy) scope.launch {
@@ -364,23 +369,37 @@ private fun Chip(icon: androidx.compose.ui.graphics.vector.ImageVector, label: S
     }
 }
 
+/** 세션에 파일 첨부 (참고 자료로 저장하고 이 세션에서 바로 켬). 붙인 개수. */
+private fun attachToSession(ctx: Context, cid: String, uris: List<android.net.Uri>, forceImage: Boolean = false): Int {
+    val ids = uris.mapNotNull { References.addFile(ctx, it, null, cid, forceImage)?.s("id") }
+    if (ids.isEmpty()) return 0
+    Workshop.updateDoc(cid) { d ->
+        val ups = ((d["attachedUploads"] as? JsonArray)?.toList() ?: emptyList()) + ids.map { JsonPrimitive(it) }
+        JsonObject(d + mapOf("attachedUploads" to JsonArray(ups), "refOverrides" to JsonObject(d.o("refOverrides").orEmptyObj() + ids.associateWith { JsonPrimitive("on") })))
+    }
+    if (ids.any { References.get(it)?.s("kind") == "image" } && !space.sgu.next.data.Chat.effectiveVision(Processors.mainModels(Workshop.doc(cid)).first))
+        android.widget.Toast.makeText(ctx, "현재 메인 모델은 비전(이미지 입력)이 꺼져 있어 이미지를 볼 수 없습니다. 모델 설정에서 비전을 켜세요", android.widget.Toast.LENGTH_LONG).show()
+    return ids.size
+}
+
+/** 클립보드의 이미지(캡처)를 세션에 붙여 넣기. 이미지가 없으면 false. */
+fun pasteClipboardImage(ctx: Context, cid: String): Boolean {
+    val clip = runCatching { (ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).primaryClip }.getOrNull() ?: return false
+    val uris = (0 until clip.itemCount).mapNotNull { clip.getItemAt(it).uri }
+        .filter { u -> runCatching { ctx.contentResolver.getType(u) }.getOrNull().orEmpty().startsWith("image") }
+    if (uris.isEmpty()) return false
+    val n = attachToSession(ctx, cid, uris, forceImage = true)
+    if (n > 0) android.widget.Toast.makeText(ctx, "이미지를 붙여 넣었어요", android.widget.Toast.LENGTH_SHORT).show()
+    return n > 0
+}
+
 /** + sheet (module 1688): web search, 참고 자료 활성화 (this session), 타 캐릭터 참고, 기기에서 업로드. */
 @Composable
 private fun AttachDialog(cid: String, doc: JsonObject, onDismiss: () -> Unit) {
     val ctx = LocalContext.current
     var page by remember { mutableStateOf("menu") }
     val v = References.version
-    fun attachUploads(uris: List<android.net.Uri>) {
-        val ids = uris.mapNotNull { References.addFile(ctx, it, null, cid)?.s("id") }
-        if (ids.isEmpty()) return
-        Workshop.updateDoc(cid) { d ->
-            val ups = ((d["attachedUploads"] as? JsonArray)?.toList() ?: emptyList()) + ids.map { JsonPrimitive(it) }
-            JsonObject(d + mapOf("attachedUploads" to JsonArray(ups), "refOverrides" to JsonObject(d.o("refOverrides").orEmptyObj() + ids.associateWith { JsonPrimitive("on") })))
-        }
-        if (ids.any { References.get(it)?.s("kind") == "image" } && !space.sgu.next.data.Chat.effectiveVision(Processors.mainModels(Workshop.doc(cid)).first))
-            android.widget.Toast.makeText(ctx, "현재 메인 모델은 비전(이미지 입력)이 꺼져 있어 이미지를 볼 수 없습니다. 모델 설정에서 비전을 켜세요", android.widget.Toast.LENGTH_LONG).show()
-        onDismiss()
-    }
+    fun attachUploads(uris: List<android.net.Uri>) { if (attachToSession(ctx, cid, uris) > 0) onDismiss() }
     val pickFiles = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenMultipleDocuments()) { attachUploads(it) }
     val pickImages = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.GetMultipleContents()) { attachUploads(it) }
     @Composable
@@ -433,6 +452,10 @@ private fun AttachDialog(cid: String, doc: JsonObject, onDismiss: () -> Unit) {
                         MenuRow(Icons.AutoMirrored.Outlined.LibraryBooks, "참고 자료 활성화", "사용 $onCount") { page = "refs" }
                         val rc = (doc["refChars"] as? JsonArray)?.size ?: 0
                         MenuRow(Icons.Outlined.Group, "타 캐릭터 참고", if (rc > 0) "${rc}명" else "") { page = "chars" }
+                        MenuRow(Icons.Outlined.ContentPaste, "클립보드 이미지 붙여넣기", "") {
+                            if (pasteClipboardImage(ctx, cid)) onDismiss()
+                            else android.widget.Toast.makeText(ctx, "클립보드에 이미지가 없어요. 캡처한 뒤 '복사'를 눌러 주세요.", android.widget.Toast.LENGTH_SHORT).show()
+                        }
                         MenuRow(Icons.Outlined.Image, "기기에서 업로드 (이미지)", "") { pickImages.launch("image/*") }
                         MenuRow(Icons.Outlined.AttachFile, "기기에서 업로드 (파일)", "") { pickFiles.launch(arrayOf("*/*")) }
                         Hint("기기에서 올린 파일은 참고 자료에 저장되고 이 세션에서 바로 사용됩니다.")
