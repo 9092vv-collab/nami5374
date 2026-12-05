@@ -195,7 +195,6 @@ fun EditorScreen(characterId: String, onBack: (() -> Unit)?, openField: (String)
                             IconButton(onClick = { styleMenu = true }) { Icon(Icons.Outlined.MoreVert, "그림체 메뉴") }
                             DropdownMenu(styleMenu, { styleMenu = false }) {
                                 DropdownMenuItem(text = { Text("가져오기") }, onClick = { styleMenu = false; importStyle() })
-                                DropdownMenuItem(text = { Text("그림체 연구") }, onClick = { styleMenu = false; openRoute("styleresearch/$characterId") })
                             }
                         }
                     } else {
