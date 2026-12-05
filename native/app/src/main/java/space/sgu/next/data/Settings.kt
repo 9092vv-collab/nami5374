@@ -161,7 +161,9 @@ object SettingsStore {
         return JsonObject(merged)
     }
 
+    private var appCtx: Context? = null
     fun init(ctx: Context) {
+        appCtx = ctx.applicationContext
         if (::file.isInitialized) return
         Secrets.init(ctx)
         file = File(ctx.filesDir, "settings.json")
@@ -309,7 +311,7 @@ object SettingsStore {
 
     // ---------- backup (same file as the original's "설정 JSON 내보내기/가져오기") ----------
 
-    data class ImportResult(val providers: Int, val models: Int, val keys: Int, val characters: Int = 0)
+    data class ImportResult(val providers: Int, val models: Int, val keys: Int, val characters: Int = 0, val refs: Int = 0, val templates: Int = 0, val styles: Int = 0)
 
     fun importBackup(text: String): ImportResult {
         val obj = CardIO.json.parseToJsonElement(text).jsonObject
@@ -321,7 +323,12 @@ object SettingsStore {
         val chars = (obj["_characters"] as? JsonObject)?.let { c ->
             CharacterStore.importTexts(c).also { Workshop.forgetAll(); ImageGenStore.forgetAll() }
         } ?: 0
-        root = migrate(JsonObject(obj - "_characters" - "_secrets"))
+        // 참고 자료 · 프리셋 템플릿 · 그림체 라이브러리 · RisuAI 토글 (이미지는 빼고)
+        val refs = (obj["_references"] as? JsonObject)?.let { References.importBackup(it) } ?: 0
+        val tpls = (obj["_templates"] as? JsonArray)?.mapNotNull { it as? JsonObject }.orEmpty().also { TemplateLibrary.importAll(it) }.size
+        val stys = (obj["_styles"] as? JsonArray)?.mapNotNull { it as? JsonObject }.orEmpty().also { StyleLibrary.importAll(it) }.size
+        (obj["_risuToggles"] as? JsonObject)?.let { t -> appCtx?.let { RisuToggles.importAll(it, t) } }
+        root = migrate(JsonObject(obj - "_characters" - "_secrets" - "_references" - "_templates" - "_styles" - "_risuToggles"))
         // 키 목록에 없는 프로바이더 키도 목록에 올려 둠 (화면 표시·다음 백업용)
         val listed = keys.map { it.s("id") }.toSet()
         val missing = providers.mapNotNull { p -> p.sOrNull("keyId")?.takeIf { it !in listed && Secrets.get(it) != null }?.let { it to p } }.distinctBy { it.first }
@@ -332,11 +339,17 @@ object SettingsStore {
             }
         }))
         scheduleSave()
-        return ImportResult(providers.size, models.size, keyCount, chars)
+        return ImportResult(providers.size, models.size, keyCount, chars, refs, tpls, stys)
     }
 
     fun exportBackup(includeKeys: Boolean, includeCharacters: Boolean = false): String =
         exportBackup0(includeKeys).let { if (!includeCharacters) it else it.with("_characters" to CharacterStore.exportTexts()) }
+            .with(
+                "_references" to References.exportBackup(),
+                "_templates" to TemplateLibrary.exportAll(),
+                "_styles" to StyleLibrary.exportAll(),
+                "_risuToggles" to (appCtx?.let { RisuToggles.exportAll(it) } ?: JsonObject(emptyMap())),
+            )
             .let { kotlinx.serialization.json.Json { prettyPrint = !includeCharacters }.encodeToString(JsonElement.serializer(), it) }
 
     private fun exportBackup0(includeKeys: Boolean): JsonObject {

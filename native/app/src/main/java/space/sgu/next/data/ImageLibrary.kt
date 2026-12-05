@@ -296,6 +296,20 @@ open class JsonLibrary(private val fileName: String, private val idPrefix: Strin
 
     fun remove(id: String) { load(); items.removeAll { it.s("id") == id }; save() }
 
+    /** 백업용: 목록 전체. */
+    fun exportAll(): JsonArray { load(); return JsonArray(items.toList()) }
+    /** 백업 불러오기: 같은 id는 바꾸고 새 건 추가 (★는 백업 쪽을 따름). */
+    fun importAll(list: List<JsonObject>) {
+        load()
+        if (list.isEmpty()) return
+        val fav = list.firstOrNull { it.b("favorite") }?.s("id")
+        val byId = list.associateBy { it.s("id") }
+        val merged = items.map { byId[it.s("id")] ?: it }.toMutableList()
+        list.filter { n -> merged.none { it.s("id") == n.s("id") } }.forEach { merged.add(it) }
+        val out = if (fav != null) merged.map { if (it.s("id") == fav) it.with("favorite" to JsonPrimitive(true)) else JsonObject(it - "favorite") } else merged
+        items.clear(); items.addAll(fixUp(out)); save()
+    }
+
     private fun edit(id: String, f: (JsonObject) -> JsonObject) {
         load()
         val i = items.indexOfFirst { it.s("id") == id }

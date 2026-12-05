@@ -14,6 +14,7 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
 import java.io.File
@@ -52,6 +53,41 @@ object References {
     private fun saveFolders() { write("folders.json", folders.toList()); version++ }
 
     fun file(r: JsonObject) = File(dir, "${r.s("id")}.${r.s("ext")}")
+
+    /** 백업용: 이미지가 아닌 참고 자료(메모·페르소나·글·파일)와 폴더. 이미지·페르소나 사진은 뺌. */
+    fun exportBackup(): JsonObject {
+        load()
+        val list = items.filter { it.s("kind") != "image" && it.s("ext").lowercase() !in IMAGE_EXT }
+        val files = list.mapNotNull { r ->
+            val f = file(r).takeIf { it.exists() } ?: return@mapNotNull null
+            r.s("id") to (if (r.s("ext").lowercase() in TEXT_EXT || r.s("ext") == "md") JsonPrimitive(f.readText()) else JsonPrimitive("b64:" + java.util.Base64.getEncoder().encodeToString(f.readBytes())))
+        }.toMap()
+        return JsonObject(mapOf("items" to JsonArray(list.map { JsonObject(it - "personaImage") }), "folders" to JsonArray(folders.toList()), "files" to JsonObject(files)))
+    }
+
+    /** 백업 불러오기: 같은 id는 바꾸고 새 건 추가. 들어온 개수. */
+    fun importBackup(o: JsonObject): Int {
+        load()
+        val files = o["files"] as? JsonObject ?: JsonObject(emptyMap())
+        var n = 0
+        (o["items"] as? JsonArray)?.mapNotNull { it as? JsonObject }?.forEach { r ->
+            val id = r.s("id"); if (id.isBlank() || id.contains('/') || id.contains('\\')) return@forEach
+            (files[id] as? JsonPrimitive)?.contentOrNull?.let { c ->
+                if (c.startsWith("b64:")) file(r).writeBytes(java.util.Base64.getDecoder().decode(c.removePrefix("b64:"))) else file(r).writeText(c)
+            }
+            val old = items.indexOfFirst { it.s("id") == id }
+            // 이 기기에 페르소나 사진이 있으면 유지
+            val keep = if (old >= 0) items[old].o("personaImage")?.let { mapOf("personaImage" to it) }.orEmpty() else emptyMap()
+            val item = JsonObject(r + keep)
+            if (old >= 0) items[old] = item else items.add(item)
+            n++
+        }
+        (o["folders"] as? JsonArray)?.mapNotNull { it as? JsonObject }?.forEach { f ->
+            if (folders.none { it.s("id") == f.s("id") }) folders.add(f)
+        }
+        saveItems(); saveFolders()
+        return n
+    }
     fun imageFile(r: JsonObject) = r.o("personaImage")?.let { File(dir, "${r.s("id")}_img.${it.s("ext")}") }
 
     fun load() {

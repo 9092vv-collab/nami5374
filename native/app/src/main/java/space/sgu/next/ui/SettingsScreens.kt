@@ -764,7 +764,7 @@ fun BackupScreen(onBack: () -> Unit) {
                 .onFailure { msg = false to "실패: ${it.message}" }
         }
     }
-    Page("백업 · 복원", "설정 · 캐릭터(이미지 빼고)", onBack) {
+    Page("백업 · 복원", "설정 · 캐릭터 · 참고 자료 · 템플릿 · 그림체 (이미지 빼고)", onBack) {
         FieldLabel("드라이브 백업")
         val t = target
         if (t == null) {
@@ -828,7 +828,8 @@ fun BackupScreen(onBack: () -> Unit) {
                 TextButton(onClick = {
                     confirmImport = null
                     runCatching { SettingsStore.importBackup(text) }
-                        .onSuccess { r -> msg = true to "설정을 복원했습니다 · 프로바이더 ${r.providers}개, 모델 ${r.models}개, 키 ${r.keys}개" + if (r.characters > 0) ", 캐릭터 ${r.characters}개" else "" }
+                        .onSuccess { r -> msg = true to "설정을 복원했습니다 · 프로바이더 ${r.providers}개, 모델 ${r.models}개, 키 ${r.keys}개" + (if (r.characters > 0) ", 캐릭터 ${r.characters}개" else "") +
+                            (if (r.refs > 0) ", 참고 자료 ${r.refs}개" else "") + (if (r.templates > 0) ", 템플릿 ${r.templates}개" else "") + (if (r.styles > 0) ", 그림체 ${r.styles}개" else "") }
                         .onFailure { msg = false to "가져오지 못했어요: ${it.message}" }
                 }) { Text("복원", color = Sgu.Ink) }
             },

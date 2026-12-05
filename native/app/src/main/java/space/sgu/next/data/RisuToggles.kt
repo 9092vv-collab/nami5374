@@ -46,6 +46,14 @@ object RisuToggles {
         Json.parseToJsonElement(raw).jsonObject.mapNotNull { (k, v) -> (v as? JsonPrimitive)?.contentOrNull?.let { k to it } }.toMap()
     }.getOrDefault(emptyMap())
 
+    /** 백업용: 프리셋별 토글 값 전체. */
+    fun exportAll(ctx: Context): JsonObject = JsonObject(prefs(ctx).all.mapNotNull { (k, v) -> (v as? String)?.let { k to JsonPrimitive(it) } }.toMap())
+    fun importAll(ctx: Context, o: JsonObject) {
+        val e = prefs(ctx).edit()
+        o.forEach { (k, v) -> (v as? JsonPrimitive)?.contentOrNull?.let { e.putString(k, it) } }
+        e.apply()
+    }
+
     fun save(ctx: Context, preset: String, values: Map<String, String>) {
         prefs(ctx).edit().putString(preset, JsonObject(values.mapValues { JsonPrimitive(it.value) }).toString()).apply()
     }
