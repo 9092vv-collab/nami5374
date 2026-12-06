@@ -123,7 +123,7 @@ object DesktopBack {
 }
 
 fun main() {
-    val container = AppContainer(DesktopApp.dataDir)
+    val container = AppContainer(DesktopApp.ctx.filesDir)
     container.preloadReadOnly()
     DesktopHotkey.onHotkey = { DesktopApp.toggle() }
     DesktopHotkey.start()

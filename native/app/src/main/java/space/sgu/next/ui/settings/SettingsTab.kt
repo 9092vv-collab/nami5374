@@ -33,10 +33,12 @@ import space.sgu.next.ui.components.GroupedCardRow
 import space.sgu.next.ui.components.NamiTopBar
 import space.sgu.next.ui.components.SectionHeader
 import space.sgu.next.ui.theme.NamiColors
+import java.io.File
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsTab(
+    filesDir: File,
     characterRepository: CharacterRepository,
     referenceRepository: ReferenceRepository,
     settingsRepository: SettingsRepository,
@@ -106,10 +108,19 @@ fun SettingsTab(
             }
 
             item(key = "sec_app") { SectionHeader("앱 정보") }
-            item(key = "row_safety") {
+            item(key = "row_path") {
                 GroupedCardRow(
                     index = 0,
-                    total = 1,
+                    total = 2,
+                    title = "데이터 경로",
+                    subtitle = filesDir.absolutePath,
+                    icon = Icons.Outlined.Folder,
+                )
+            }
+            item(key = "row_safety") {
+                GroupedCardRow(
+                    index = 1,
+                    total = 2,
                     title = "데이터 보호 모드",
                     subtitle = "기존 파일의 알 수 없는 필드를 보존하고, 원자적 저장을 사용합니다.",
                     icon = Icons.Outlined.Shield,

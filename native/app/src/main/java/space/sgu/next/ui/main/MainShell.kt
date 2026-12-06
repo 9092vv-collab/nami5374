@@ -66,6 +66,7 @@ fun MainShell(container: AppContainer) {
                 repository = container.referenceRepository,
             )
             MainTab.Settings -> SettingsTab(
+                filesDir = container.filesDir,
                 characterRepository = container.characterRepository,
                 referenceRepository = container.referenceRepository,
                 settingsRepository = container.settingsRepository,

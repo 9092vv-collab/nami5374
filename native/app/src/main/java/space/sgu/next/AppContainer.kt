@@ -15,7 +15,7 @@ import java.io.File
  * Application-scoped dependency container shared by Android and Desktop builds.
  */
 class AppContainer(
-    filesDir: File,
+    val filesDir: File,
     val secretVault: SecretVault = SecretVault(File(filesDir, "secrets.json")),
 ) {
     val appScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
