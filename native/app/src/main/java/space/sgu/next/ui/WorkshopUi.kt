@@ -201,7 +201,6 @@ fun WorkshopPage(cid: String, openFieldTab: (String) -> Unit, openRoute: (String
                 .clip(RoundedCornerShape(30.dp)).background(Sgu.Card).border(1.dp, Sgu.Line, RoundedCornerShape(30.dp)).padding(8.dp),
             verticalAlignment = Alignment.Bottom,
         ) {
-            }
             Box(Modifier.size(44.dp).clip(CircleShape).background(if (doc.b("webSearch")) Sgu.AccentSoft else Sgu.Bubble).clickable { attach = true }, contentAlignment = Alignment.Center) {
                 Icon(Icons.Outlined.Add, "첨부", tint = Sgu.Ink)
             }
