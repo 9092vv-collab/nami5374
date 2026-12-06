@@ -1078,6 +1078,7 @@ private fun SavedCharactersDialog(cid: String, onDismiss: () -> Unit) {
 
 
 /** 시스템 › 그림체: 앱 전체 그림체 (캐릭터와 무관). ⋮ → 가져오기. */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 fun SystemStyleScreen(openField: (String) -> Unit, openRoute: (String) -> Unit, onBack: () -> Unit) {
     val importStyle = rememberStyleImporter { openRoute("styleimport") }

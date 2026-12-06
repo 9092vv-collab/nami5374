@@ -388,6 +388,7 @@ private fun PersonaImportDialog(p: References.Persona, onPersona: () -> Unit, on
 
 
 /** 아래 탭 '시스템': 앱 전체에 걸리는 것들. 누르면 각각 따로 열림. */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 fun SystemScreen(open: (String) -> Unit) {
     Scaffold(containerColor = Sgu.Bg, topBar = { SguTopBar(title = "시스템") }) { pad ->
