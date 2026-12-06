@@ -146,10 +146,14 @@ object NaiMeta {
         val pos = base("v4_prompt") ?: p(j, "prompt") ?: p(j, "input") ?: p(par, "prompt") ?: ""
         val neg = base("v4_negative_prompt") ?: p(j, "uc") ?: p(j, "negative_prompt") ?: p(par, "negative_prompt") ?: ""
         val src = listOfNotNull(c["Source"], c["Software"]).joinToString(" ")
+        // V5M: 고유 코드 70AB5786, 또는 V5M 고정 설정(14스텝 · Euler Ancestral · 부정 없음 · CFG 리스케일 0)
+        val v5mFixed = p(j, "steps")?.toDoubleOrNull()?.toInt() == 14 && p(j, "sampler") == "k_euler_ancestral" && neg.isBlank() && (p(j, "cfg_rescale")?.toDoubleOrNull() ?: 0.0) == 0.0
         val model = when {
             src.contains("4.5") -> "nai-diffusion-4-5-full"
+            src.contains("70AB5786", true) -> NaiModels.V5_MEDIUM
+            src.contains("0ADF9AB7", true) -> "nai-diffusion-5-full"
             Regex("""V5|5\.0""").containsMatchIn(src) -> when {
-                src.contains("medium", true) -> NaiModels.V5_MEDIUM
+                src.contains("medium", true) || v5mFixed -> NaiModels.V5_MEDIUM
                 src.contains("curated", true) -> "nai-diffusion-5-curated"
                 else -> "nai-diffusion-5-full"
             }
