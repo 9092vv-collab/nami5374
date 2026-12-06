@@ -129,6 +129,8 @@ fun SguApp() {
             val id = e.arguments?.getString("id") ?: ""
             ImagePickerScreen(id, openPreset = { pid -> nav.navigate("genpreset/${Uri.encode(id)}/${Uri.encode(pid)}") }, onBack = back)
         }
+        composable("references") { ReferencesScreen(open = { nav.navigate(it) }, onBack = back) }
+        composable("style") { SystemStyleScreen(openField = { key -> openField(space.sgu.next.data.ImageGenStore.SYSTEM, key) }, openRoute = { nav.navigate(it) }, onBack = back) }
         composable("styleimport") { StyleImportScreen(onBack = back) }
         composable("perms/{id}") { e -> PermissionsScreen(e.arguments?.getString("id") ?: "", onBack = back) }
         composable("prompt/{id}") { e -> PromptPreviewScreen(e.arguments?.getString("id") ?: "", openRoute = go, onBack = back) }
@@ -183,7 +185,7 @@ private fun HomeScreen(openCharacter: (String) -> Unit, openField: (String, Stri
             } else {
                 CharactersScreen(selectedId = "", onOpen = openCharacter, inPane = false)
             }
-            1 -> ReferencesScreen(open = openSettings)
+            1 -> SystemScreen(open = openSettings)
             else -> SettingsScreen(open = openSettings)
         }
     }

@@ -210,7 +210,7 @@ fun EditorScreen(characterId: String, onBack: (() -> Unit)?, openField: (String)
                 enter = androidx.compose.animation.expandVertically() + androidx.compose.animation.fadeIn(),
                 exit = androidx.compose.animation.shrinkVertically() + androidx.compose.animation.fadeOut()) {
                 Row(Modifier.fillMaxWidth().height(androidx.compose.foundation.layout.IntrinsicSize.Min).padding(horizontal = 12.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf(0, 1, 3).forEach { sub ->
+                    listOf(3).forEach { sub ->
                         Row(Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(14.dp)).background(Sgu.Card).clickable { side = "img$sub" }.padding(horizontal = 10.dp, vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically) {
                             Text(imageTabs[sub], style = MaterialTheme.typography.labelLarge, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
@@ -223,7 +223,19 @@ fun EditorScreen(characterId: String, onBack: (() -> Unit)?, openField: (String)
             else if (sideOpen) Box(Modifier.weight(1f)) { ImageSubPage(characterId, side.removePrefix("img").toIntOrNull() ?: 0, {}, openField, openPreset, openRoute, showTabs = false) }
             else HorizontalPager(state = pager, modifier = Modifier.weight(1f), beyondViewportPageCount = 0) { page ->
                 when (page) {
-                    2 -> GroupPage(listOf("character"), characterId, card, openField, openRoute)
+                    2 -> Column {
+                        // 이미지 데이터 (감정 이미지 · 추가 에셋)는 캐릭터 탭 맨 위에서
+                        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp).clip(RoundedCornerShape(24.dp)).background(Sgu.Card)
+                            .border(1.dp, Sgu.Line, RoundedCornerShape(24.dp)).clickable { side = "img0" }.padding(horizontal = 20.dp, vertical = 16.dp),
+                            verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text("이미지 데이터", style = MaterialTheme.typography.bodySmall, color = Sgu.Sub)
+                                Text("감정 이미지 · 추가 에셋", style = MaterialTheme.typography.bodyLarge)
+                            }
+                            Text("›", color = Sgu.Sub)
+                        }
+                        Box(Modifier.weight(1f)) { GroupPage(listOf("character"), characterId, card, openField, openRoute) }
+                    }
                     0 -> ImageSubPage(characterId, 2, {}, openField, openPreset, openRoute, showTabs = false)
                     else -> WorkshopPage(characterId, openFieldTab = { fid ->
                         when (WFields.map[fid]?.group ?: Fields.byId[fid]?.group) {

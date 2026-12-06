@@ -205,9 +205,13 @@ object ImageGenStore {
         return g
     }
 
+    /** 시스템 › 그림체 화면용 가짜 id (캐릭터 파일 없이 앱 전체 그림체만 다룸). */
+    const val SYSTEM = "_system"
+
     fun save(cid: String, o: JsonObject) {
         o.o("style")?.let { st -> if (st != globalStyle()) SettingsStore.update { it["imageStyle"] = st } }
         cache[cid] = o
+        if (cid == SYSTEM) { version++; return }
         val text = CardIO.json.encodeToString(JsonElement.serializer(), o)
         CharacterStore.io.launch { file(cid).writeText(text) }
         version++

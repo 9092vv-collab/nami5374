@@ -60,6 +60,8 @@ object KeepAlive {
         scope.launch {
             snapshotFlow { status() }.distinctUntilChanged().collect { s ->
                 val bg = SettingsStore.root.o("background")
+                // 새 작업이 시작되면 이전 '작업이 끝났어요' 알림은 지움
+                if (s.busy && !WorkService.wasBusy) runCatching { app.getSystemService(NotificationManager::class.java).cancel(DONE_ID) }
                 if (s.busy && bg.b("foregroundService", true)) {
                     WorkService.status = s
                     if (!running) { running = true; runCatching { app.startForegroundService(Intent(app, WorkService::class.java)) } }

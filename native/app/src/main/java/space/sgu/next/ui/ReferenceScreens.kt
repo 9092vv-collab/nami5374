@@ -39,6 +39,8 @@ import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Face
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Shield
+import androidx.compose.material.icons.outlined.CollectionsBookmark
+import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.KeyboardArrowRight
@@ -103,7 +105,7 @@ private fun ModeLabel(mode: String) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ReferencesScreen(open: (String) -> Unit) {
+fun ReferencesScreen(open: (String) -> Unit, onBack: (() -> Unit)? = null) {
     val v = References.version
     val ctx = LocalContext.current
     val expanded = remember { mutableStateMapOf<String, Boolean>() }
@@ -127,7 +129,7 @@ fun ReferencesScreen(open: (String) -> Unit) {
         modifier = Modifier.nestedScroll(scroll.nestedScrollConnection),
         topBar = {
             SguTopBar(
-                title = "시스템", scrollBehavior = scroll,
+                title = "참고 자료", onBack = onBack, scrollBehavior = scroll,
                 actions = {
                     IconButton(onClick = { newFolder = true }) { Icon(Icons.Outlined.CreateNewFolder, "폴더 추가") }
                     IconButton(onClick = { addOpen = true }) { Icon(Icons.Outlined.Add, "참고 자료 추가") }
@@ -136,10 +138,6 @@ fun ReferencesScreen(open: (String) -> Unit) {
         },
     ) { pad ->
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = pad.calculateTopPadding(), bottom = 40.dp, start = 16.dp, end = 16.dp)) {
-            item(key = "sys") {
-                GroupRow(0, 1, "권한", subtitle = "모든 캐릭터에 적용 · 필드별 열람/편집", icon = Icons.Outlined.Shield, onClick = { open("permdefaults") })
-                SectionLabel("참고 자료")
-            }
             if (Processors.isSubOff()) item { Text("서브 프로세서 비활성화 중: '서브 프로세서의 판단'으로 설정된 참고 자료는 현재 상시로 취급됩니다.",
                 style = MaterialTheme.typography.bodySmall, color = Sgu.Danger, modifier = Modifier.padding(start = 6.dp, top = 4.dp, bottom = 8.dp)) }
             if (items.isEmpty() && folders.isEmpty()) item {
@@ -386,4 +384,17 @@ private fun PersonaImportDialog(p: References.Persona, onPersona: () -> Unit, on
         },
         confirmButton = {},
     )
+}
+
+
+/** 아래 탭 '시스템': 앱 전체에 걸리는 것들. 누르면 각각 따로 열림. */
+@Composable
+fun SystemScreen(open: (String) -> Unit) {
+    Scaffold(containerColor = Sgu.Bg, topBar = { SguTopBar(title = "시스템") }) { pad ->
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = pad.calculateTopPadding() + 4.dp, bottom = 40.dp, start = 16.dp, end = 16.dp)) {
+            item { GroupRow(0, 3, "그림체", subtitle = "모든 캐릭터에 적용 · 모델 · 프롬프트 · 샘플러", icon = Icons.Outlined.Palette, onClick = { open("style") }) }
+            item { GroupRow(1, 3, "권한", subtitle = "모든 캐릭터에 적용 · 필드별 열람/편집", icon = Icons.Outlined.Shield, onClick = { open("permdefaults") }) }
+            item { GroupRow(2, 3, "참고 자료", subtitle = "${References.items.count { it.sOrNull("sessionOf") == null }}개 · 폴더 ${References.folders.size}개", icon = Icons.Outlined.CollectionsBookmark, onClick = { open("references") }) }
+        }
+    }
 }

@@ -1075,3 +1075,21 @@ private fun SavedCharactersDialog(cid: String, onDismiss: () -> Unit) {
         )
     }
 }
+
+
+/** 시스템 › 그림체: 앱 전체 그림체 (캐릭터와 무관). ⋮ → 가져오기. */
+@Composable
+fun SystemStyleScreen(openField: (String) -> Unit, openRoute: (String) -> Unit, onBack: () -> Unit) {
+    val importStyle = rememberStyleImporter { openRoute("styleimport") }
+    var menu by remember { mutableStateOf(false) }
+    androidx.compose.material3.Scaffold(containerColor = Sgu.Bg, topBar = {
+        SguTopBar(title = "그림체", subtitle = "모든 캐릭터에 적용", onBack = onBack, actions = {
+            Box {
+                IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreVert, "그림체 메뉴") }
+                DropdownMenu(menu, { menu = false }) {
+                    DropdownMenuItem(text = { Text("가져오기") }, onClick = { menu = false; importStyle() })
+                }
+            }
+        })
+    }) { pad -> Box(Modifier.padding(top = pad.calculateTopPadding())) { StyleTab(space.sgu.next.data.ImageGenStore.SYSTEM, openField) } }
+}
