@@ -223,19 +223,8 @@ fun EditorScreen(characterId: String, onBack: (() -> Unit)?, openField: (String)
             else if (sideOpen) Box(Modifier.weight(1f)) { ImageSubPage(characterId, side.removePrefix("img").toIntOrNull() ?: 0, {}, openField, openPreset, openRoute, showTabs = false) }
             else HorizontalPager(state = pager, modifier = Modifier.weight(1f), beyondViewportPageCount = 0) { page ->
                 when (page) {
-                    2 -> Column {
-                        // 이미지 데이터 (감정 이미지 · 추가 에셋)는 캐릭터 탭 맨 위에서
-                        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp).clip(RoundedCornerShape(24.dp)).background(Sgu.Card)
-                            .border(1.dp, Sgu.Line, RoundedCornerShape(24.dp)).clickable { side = "img0" }.padding(horizontal = 20.dp, vertical = 16.dp),
-                            verticalAlignment = Alignment.CenterVertically) {
-                            Column(Modifier.weight(1f)) {
-                                Text("이미지 데이터", style = MaterialTheme.typography.bodySmall, color = Sgu.Sub)
-                                Text("감정 이미지 · 추가 에셋", style = MaterialTheme.typography.bodyLarge)
-                            }
-                            Text("›", color = Sgu.Sub)
-                        }
-                        Box(Modifier.weight(1f)) { GroupPage(listOf("character"), characterId, card, openField, openRoute) }
-                    }
+                    // 캐릭터 아이콘은 캐릭터 버전 위 (에셋 관리 → 감정 이미지 · 추가 에셋)
+                    2 -> GroupPage(listOf("character"), characterId, card, openField, openRoute, header = { IconSection(characterId, onAssets = { side = "img0" }) })
                     0 -> ImageSubPage(characterId, 2, {}, openField, openPreset, openRoute, showTabs = false)
                     else -> WorkshopPage(characterId, openFieldTab = { fid ->
                         when (WFields.map[fid]?.group ?: Fields.byId[fid]?.group) {
@@ -274,7 +263,7 @@ private fun UndoUnderTitle(cid: String, busy: Boolean) {
 // ---------- 캐릭터 / 스크립트 / 기타 tabs: the original's field groups ----------
 
 @Composable
-private fun GroupPage(groups: List<String>, id: String, card: JsonObject, openField: (String) -> Unit, openRoute: (String) -> Unit) {
+private fun GroupPage(groups: List<String>, id: String, card: JsonObject, openField: (String) -> Unit, openRoute: (String) -> Unit, header: (@Composable () -> Unit)? = null) {
     val data = card["data"] as? JsonObject
     val expanded = remember(id) { mutableStateOf(setOf<String>()) }
     androidx.compose.runtime.CompositionLocalProvider(LocalGroupInset provides 0.dp) {
@@ -287,6 +276,7 @@ private fun GroupPage(groups: List<String>, id: String, card: JsonObject, openFi
             val withHits = groups.filter { g -> WFields.all.any { it.group == g && BotSearch.countMatches(BotSearch.fieldText(sgu, it.id), q) > 0 } }
             (if (withHits.isEmpty()) groups.take(1) else withHits).forEach { searchResults(it, sgu, openField) }
         }
+        if (header != null && sgu == null) item(key = "group-header") { header() }
         groups.forEach { group ->
         if (groups.size > 1) item(key = "head-$group") { SectionLabel(if (group == "script") "스크립트" else "기타", Modifier.padding(top = 8.dp)) }
         Fields.inGroup(group).forEach { f ->

@@ -3,6 +3,7 @@ package space.sgu.next.ui
 import androidx.compose.material.icons.outlined.Shuffle
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.PersonAdd
+import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 
 import androidx.compose.material.icons.outlined.Check
@@ -117,7 +118,7 @@ import space.sgu.next.data.str
 import space.sgu.next.data.with
 import java.io.File
 
-val imageTabs = listOf("이미지 데이터", "그림체 설정", "캐릭터 설정", "프리셋 템플릿")
+val imageTabs = listOf("에셋 관리", "그림체 설정", "캐릭터 설정", "프리셋 템플릿")
 
 /** Image tab: one row of four tabs (no nested "이미지 생성" level). No inner swiping — the editor pager swipes. */
 /** One image sub tab as a page of the editor's flat pager; the sub tab row slides along with its page. */
@@ -157,7 +158,6 @@ private fun ImageDataTab(cid: String) {
     val x = File(CharacterStore.dir(cid), "x")
     val groups = listOf("emotion" to "감정 이미지", "x-risu-asset" to "추가 에셋")
     LazyColumn(contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 40.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        item(key = "icons") { IconSection(cid) }
         groups.forEach { (type, label) ->
             val list = assets.filter { CardIO.str(it, "type") == type }
             item(key = type) { AssetSection(cid, type, label, list, x) }
@@ -225,13 +225,14 @@ private fun AssetSection(cid: String, type: String, label: String, list: List<Js
     }
 }
 
-/** 캐릭터 아이콘 (original 1670 Q): main + extra icons, 대표 지정 / 저장 / 삭제, 이미지 첨부. */
+/** 캐릭터 아이콘 (캐릭터 탭 맨 위): 대표 이미지 + [선택]으로 전체 아이콘 보기, 이미지 첨부 · 에셋 관리. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun IconSection(cid: String) {
+fun IconSection(cid: String, onAssets: () -> Unit) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val icons = remember(cid, CharacterStore.version) { CharIcons.list(cid) }
+    var gallery by remember(cid) { mutableStateOf(false) }
     var sel by remember(cid) { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     var removing by remember { mutableStateOf(false) }
@@ -243,38 +244,58 @@ private fun IconSection(cid: String) {
             Toast.makeText(ctx, "${n}장 첨부했어요", Toast.LENGTH_SHORT).show()
         } }
     }
+    val main = icons.firstOrNull { it.main } ?: icons.firstOrNull()
     val chosen = icons.firstOrNull { it.id == sel }
     LineCard {
         Column {
-            Text("캐릭터 아이콘", style = MaterialTheme.typography.titleMedium)
-            if (icons.isEmpty()) Text("아이콘이 없어요", style = MaterialTheme.typography.bodySmall, color = Sgu.Sub, modifier = Modifier.padding(top = 4.dp))
-            FlowRow(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                icons.forEach { ic ->
-                    val on = ic.id == sel
-                    Box(Modifier.width(92.dp).aspectRatio(0.75f).clip(RoundedCornerShape(14.dp))
-                        .border(if (on || ic.main) 2.dp else 1.dp, if (on) Sgu.Accent else if (ic.main) Sgu.Ink else Sgu.Line, RoundedCornerShape(14.dp))
-                        .clickable { sel = if (on) null else ic.id }) {
-                        FileImage(ic.file, Modifier.fillMaxSize(), 384)
-                        if (ic.main) Text("대표", color = Color.White, style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                            modifier = Modifier.align(Alignment.TopStart).padding(5.dp).clip(RoundedCornerShape(6.dp)).background(Sgu.Ink).padding(horizontal = 6.dp, vertical = 1.dp))
-                    }
-                }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("캐릭터 아이콘", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                if (icons.isNotEmpty()) Text("${icons.size}장", style = MaterialTheme.typography.bodySmall, color = Sgu.Sub)
+                IconButton(onClick = { gallery = true }, enabled = icons.isNotEmpty()) { Icon(Icons.Outlined.PhotoLibrary, "선택", tint = if (icons.isNotEmpty()) Sgu.Ink else Sgu.Sub) }
             }
-            if (chosen != null) FlowRow(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                if (!chosen.main) PillChip("대표 이미지로 지정", false, icon = Icons.Filled.Star) { CharIcons.setMain(cid, chosen.id); sel = null }
-                else Text("현재 대표 이미지입니다", style = MaterialTheme.typography.bodySmall, color = Sgu.Sub, modifier = Modifier.align(Alignment.CenterVertically).padding(end = 4.dp))
-                PillChip("저장", false) {
-                    val name = (CharacterStore.items.firstOrNull { it.id == cid }?.name ?: "icon").replace(Regex("[\\\\/:*?\"<>|]"), "_")
-                    save("${name}_icon.${chosen.file.extension.ifBlank { "png" }}") { o -> chosen.file.inputStream().use { it.copyTo(o) } }
-                }
-                PillChip("삭제", false) { removing = true }
-                PillChip("닫기", false) { sel = null }
+            if (main == null) Text("아이콘이 없어요", style = MaterialTheme.typography.bodySmall, color = Sgu.Sub, modifier = Modifier.padding(top = 4.dp))
+            else Box(Modifier.padding(top = 6.dp).width(92.dp).aspectRatio(0.75f).clip(RoundedCornerShape(14.dp))
+                .border(2.dp, Sgu.Ink, RoundedCornerShape(14.dp)).clickable { gallery = true }) {
+                FileImage(main.file, Modifier.fillMaxSize(), 384)
+                Text("대표", color = Color.White, style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                    modifier = Modifier.align(Alignment.TopStart).padding(5.dp).clip(RoundedCornerShape(6.dp)).background(Sgu.Ink).padding(horizontal = 6.dp, vertical = 1.dp))
             }
             Spacer(Modifier.height(10.dp))
-            LineButton(if (busy) "첨부하는 중…" else "이미지 첨부", onClick = { if (!busy) picker.launch("image/*") }, icon = Icons.Outlined.AddPhotoAlternate)
-            Hint("여러 장을 첨부할 수 있고, 그중 하나를 대표 이미지로 지정합니다(RisuAI 방식). 최대 2048px로 자동 축소됩니다.")
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                LineButton(if (busy) "첨부하는 중…" else "이미지 첨부", onClick = { if (!busy) picker.launch("image/*") }, icon = Icons.Outlined.AddPhotoAlternate)
+                LineButton("에셋 관리", onClick = onAssets, icon = Icons.Outlined.PhotoLibrary)
+            }
         }
     }
+    if (gallery) AlertDialog(
+        onDismissRequest = { gallery = false; sel = null }, containerColor = Sgu.Bg,
+        title = { Text("아이콘 ${icons.size}장") },
+        text = {
+            Column {
+                FlowRow(Modifier.heightIn(max = 440.dp).verticalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    icons.forEach { ic ->
+                        val on = ic.id == sel
+                        Box(Modifier.width(78.dp).aspectRatio(0.75f).clip(RoundedCornerShape(12.dp))
+                            .border(if (on || ic.main) 2.dp else 1.dp, if (on) Sgu.Accent else if (ic.main) Sgu.Ink else Sgu.Line, RoundedCornerShape(12.dp))
+                            .clickable { sel = if (on) null else ic.id }) {
+                            FileImage(ic.file, Modifier.fillMaxSize(), 320)
+                            if (ic.main) Text("대표", color = Color.White, style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                modifier = Modifier.align(Alignment.TopStart).padding(4.dp).clip(RoundedCornerShape(6.dp)).background(Sgu.Ink).padding(horizontal = 5.dp, vertical = 1.dp))
+                        }
+                    }
+                }
+                if (chosen != null) FlowRow(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (!chosen.main) PillChip("대표로 지정", false, icon = Icons.Filled.Star) { CharIcons.setMain(cid, chosen.id); sel = null }
+                    PillChip("저장", false) {
+                        val name = (CharacterStore.items.firstOrNull { it.id == cid }?.name ?: "icon").replace(Regex("[\\\\/:*?\"<>|]"), "_")
+                        save("${name}_icon.${chosen.file.extension.ifBlank { "png" }}") { o -> chosen.file.inputStream().use { it.copyTo(o) } }
+                    }
+                    PillChip("삭제", false) { removing = true }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = { gallery = false; sel = null }) { Text("닫기", color = Sgu.Ink) } },
+    )
     if (removing && chosen != null) ConfirmDialog("아이콘 삭제", if (chosen.main) "대표 이미지를 지울까요? 다른 아이콘이 있으면 첫 번째가 대표가 돼요." else "이 아이콘을 지울까요?", "삭제",
         onConfirm = { CharIcons.remove(cid, chosen.id); sel = null }, onDismiss = { removing = false })
 }
