@@ -12,8 +12,8 @@ android {
         applicationId = "space.sgu.next"
         minSdk = 31
         targetSdk = 36
-        versionCode = 135
-        versionName = "0.9.98"
+        versionCode = 136
+        versionName = "0.9.99"
         ndk { abiFilters.add("arm64-v8a") }
     }
 

@@ -188,7 +188,11 @@ object ImageGenStore {
     fun load(cid: String): JsonObject {
         val g0 = loadOwn(cid)
         // 기본 템플릿 배치가 바뀌었으면 반영 (바뀐 게 없으면 그대로)
-        val g = g0   // 기본 템플릿 변경은 자동으로 받지 않음 (프리셋 템플릿 화면에서 직접 받기)
+        // 기본 템플릿: 다른 캐릭터에서 '현재 설정 저장'을 눌렀을 때만 버전이 올라가고, 그때 여기에도 반영 (받기 전 상태는 백업)
+        val g = if (cid == SYSTEM || !TemplateLibrary.hasUpdate(g0)) g0 else {
+            backupBeforeSync(cid)
+            TemplateLibrary.refreshBase(g0).also { cache[cid] = it; val t = CardIO.json.encodeToString(JsonElement.serializer(), it); CharacterStore.io.launch { file(cid).writeText(t) } }
+        }
         val gs = globalStyle()
         if (gs == null) { g.o("style")?.let { st -> SettingsStore.update { it["imageStyle"] = st } }; return g }
         return if (g.o("style") == gs) g else g.with("style" to gs)

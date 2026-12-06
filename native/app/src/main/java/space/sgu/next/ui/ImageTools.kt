@@ -402,16 +402,13 @@ fun TemplateManagerScreen(cid: String, onBack: () -> Unit, openRoute: (String) -
             ) {
                 Column(Modifier.weight(1f)) {
                     Text(t.s("name"), style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text((if (isCur) "사용 중 · " else "") + (if (isCur && TemplateLibrary.hasUpdate(g)) "업데이트 있음 · " else "") + (if (t.b("base")) "기본 · " else "") + "프리셋 ${t.o("data").arr("presets").size}개",
+                    Text((if (isCur) "사용 중 · " else "") + (if (t.b("base")) "기본 · " else "") + "프리셋 ${t.o("data").arr("presets").size}개",
                         style = MaterialTheme.typography.bodySmall, color = if (isCur) Sgu.Ink else Sgu.Sub)
                 }
                 Box {
                     IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreVert, "더보기", tint = Sgu.Sub) }
                     DropdownMenu(menu, { menu = false }, containerColor = Sgu.Card) {
                         if (!isCur) DropdownMenuItem(text = { Text("캐릭터 가져오기") }, onClick = { menu = false; importing = t })
-                        if (isCur && TemplateLibrary.hasUpdate(g)) DropdownMenuItem(text = { Text("최신 기본 템플릿 받기") }, onClick = {
-                            menu = false; TemplateLibrary.pull(cid); msg = "다른 캐릭터에서 저장한 배치·프리셋을 받았어요. 태그는 그대로예요."
-                        })
                         if (isCur) DropdownMenuItem(text = { Text("현재 설정 저장") }, onClick = {
                             menu = false
                             val cur = Templates.all(g).first { it.first.id == id }.first
