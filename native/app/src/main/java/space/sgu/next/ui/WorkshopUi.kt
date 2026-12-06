@@ -201,14 +201,6 @@ fun WorkshopPage(cid: String, openFieldTab: (String) -> Unit, openRoute: (String
                 .clip(RoundedCornerShape(30.dp)).background(Sgu.Card).border(1.dp, Sgu.Line, RoundedCornerShape(30.dp)).padding(8.dp),
             verticalAlignment = Alignment.Bottom,
         ) {
-            val (canUndo, canRedo) = space.sgu.next.data.EditHistory.flags[cid] ?: (false to false)
-            if ((canUndo || canRedo) && !space.sgu.next.data.SettingsStore.root.b("undoUnderTitle")) Row(Modifier.height(44.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = { Workshop.undoLast(cid) }, enabled = canUndo && !busy, modifier = Modifier.size(36.dp)) {
-                    Icon(Icons.AutoMirrored.Outlined.ArrowBack, "되돌리기", tint = if (canUndo && !busy) Sgu.Ink else Sgu.Sub.copy(alpha = 0.4f))
-                }
-                IconButton(onClick = { Workshop.redoNext(cid) }, enabled = canRedo && !busy, modifier = Modifier.size(36.dp)) {
-                    Icon(Icons.AutoMirrored.Outlined.ArrowForward, "다시 실행", tint = if (canRedo && !busy) Sgu.Ink else Sgu.Sub.copy(alpha = 0.4f))
-                }
             }
             Box(Modifier.size(44.dp).clip(CircleShape).background(if (doc.b("webSearch")) Sgu.AccentSoft else Sgu.Bubble).clickable { attach = true }, contentAlignment = Alignment.Center) {
                 Icon(Icons.Outlined.Add, "첨부", tint = Sgu.Ink)

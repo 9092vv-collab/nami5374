@@ -190,9 +190,9 @@ fun PermissionDefaultsScreen(onBack: () -> Unit) {
         m["permissionDefaults"] = JsonObject(cur + (id to JsonObject(p + (kind to JsonPrimitive(level)))))
     }
     var restore by remember { mutableStateOf(false) }
-    Page("새 캐릭터 기본 권한", "새 캐릭터에 적용되는 기본값", onBack) {
+    Page("권한", "모든 캐릭터에 적용 · 앱 권한", onBack) {
         SubOffNotice()
-        Hint("레벨을 누르면 한 단계 올라가고, 최고 단계에서 다시 누르면 최저 단계로 돌아갑니다. 여기에는 기본값만 있으며 세션값은 각 캐릭터의 권한 화면에서 따로 바꿉니다.")
+        Hint("레벨을 누르면 한 단계 올라가고, 최고 단계에서 다시 누르면 최저 단계로 돌아갑니다. 모든 캐릭터에 함께 적용돼요.")
         LevelLegend()
         GROUPS.forEach { (g, label) ->
             val fields = WFields.all.filter { it.group == g }

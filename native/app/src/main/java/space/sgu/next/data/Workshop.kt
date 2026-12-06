@@ -564,7 +564,19 @@ object Workshop {
         put("session", buildJsonObject { put("turns", JsonArray(emptyList())); put("startedAt", System.currentTimeMillis()) })
     }
 
-    fun doc(cid: String): JsonObject = docs.getOrPut(cid) {
+    /** 권한은 앱 전체(시스템 › 권한) 값을 따름. 세션에서 승인으로 올린 값(session)만 문서에 남음. */
+    private fun withAppPerms(d: JsonObject): JsonObject {
+        val app = Perms.fromDefaults(); val cur = d.o("permissions").orEmptyObj()
+        val merged = JsonObject(app.mapValues { (fid, gp) ->
+            val cp = cur.o(fid).orEmptyObj()
+            JsonObject((gp as JsonObject).mapValues { (kind, gk) -> cp.o(kind)?.get("session")?.let { s -> JsonObject((gk as JsonObject) + ("session" to s)) } ?: gk })
+        })
+        return JsonObject(d + ("permissions" to merged))
+    }
+
+    fun doc(cid: String): JsonObject = withAppPerms(rawDoc(cid))
+
+    private fun rawDoc(cid: String): JsonObject = docs.getOrPut(cid) {
         val loaded = runCatching { CardIO.json.parseToJsonElement(file(cid).readText()).jsonObject }.getOrNull()
         if (loaded == null) fresh(cid) else {
             val defaults = Perms.fromDefaults()

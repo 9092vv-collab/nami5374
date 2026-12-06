@@ -153,9 +153,7 @@ fun EditorScreen(characterId: String, onBack: (() -> Unit)?, openField: (String)
                 onBack = onBack,
                 actions = {
                     if (wideBar) IconButton(onClick = { side = if (extra) "" else "extra" }) { Icon(Icons.Outlined.Tune, EXTRA_TITLE, tint = if (extra) Sgu.Accent else Sgu.Ink) }
-                    IconButton(onClick = { openRoute("perms/$characterId") }) { Icon(Icons.Outlined.CheckCircleOutline, "권한") }
                     IconButton(onClick = { openRoute("prompt/$characterId") }) { Icon(Icons.AutoMirrored.Outlined.Assignment, "프롬프트 설정") }
-                    IconButton(onClick = { if (BotSearch.open) BotSearch.close() else BotSearch.open = true }) { Icon(Icons.Outlined.Search, "봇 전체 검색") }
                     IconButton(onClick = { openRoute("export/$characterId") }) { Icon(Icons.Outlined.IosShare, "내보내기") }
                     Box {
                         IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreVert, "더보기") }
@@ -180,12 +178,10 @@ fun EditorScreen(characterId: String, onBack: (() -> Unit)?, openField: (String)
         },
     ) { pad ->
         Column(Modifier.fillMaxSize().padding(pad).consumeWindowInsets(pad).imePadding()) {
-            if (BotSearch.open) SearchBarRow(hits.values.sum(), hits.size)
             androidx.compose.animation.AnimatedVisibility(!hideChrome,
                 enter = androidx.compose.animation.expandVertically() + androidx.compose.animation.fadeIn(),
                 exit = androidx.compose.animation.shrinkVertically() + androidx.compose.animation.fadeOut()) {
                 Column {
-                    if (SettingsStore.root.b("undoUnderTitle")) UndoUnderTitle(characterId, busy)
                     val groupKeys = listOf("image", "chat", "character")
                     if (sideOpen) Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                         IconButton(onClick = { side = "" }) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "닫기") }

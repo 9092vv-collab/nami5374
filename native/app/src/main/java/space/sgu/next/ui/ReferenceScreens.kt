@@ -38,6 +38,7 @@ import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Face
 import androidx.compose.material.icons.outlined.Folder
+import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.KeyboardArrowRight
@@ -126,7 +127,7 @@ fun ReferencesScreen(open: (String) -> Unit) {
         modifier = Modifier.nestedScroll(scroll.nestedScrollConnection),
         topBar = {
             SguTopBar(
-                title = "참고 자료", subtitle = "폴더로 분류하고 활성화 방식을 정합니다", scrollBehavior = scroll,
+                title = "시스템", scrollBehavior = scroll,
                 actions = {
                     IconButton(onClick = { newFolder = true }) { Icon(Icons.Outlined.CreateNewFolder, "폴더 추가") }
                     IconButton(onClick = { addOpen = true }) { Icon(Icons.Outlined.Add, "참고 자료 추가") }
@@ -135,6 +136,10 @@ fun ReferencesScreen(open: (String) -> Unit) {
         },
     ) { pad ->
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = pad.calculateTopPadding(), bottom = 40.dp, start = 16.dp, end = 16.dp)) {
+            item(key = "sys") {
+                GroupRow(0, 1, "권한", subtitle = "모든 캐릭터에 적용 · 필드별 열람/편집", icon = Icons.Outlined.Shield, onClick = { open("permdefaults") })
+                SectionLabel("참고 자료")
+            }
             if (Processors.isSubOff()) item { Text("서브 프로세서 비활성화 중: '서브 프로세서의 판단'으로 설정된 참고 자료는 현재 상시로 취급됩니다.",
                 style = MaterialTheme.typography.bodySmall, color = Sgu.Danger, modifier = Modifier.padding(start = 6.dp, top = 4.dp, bottom = 8.dp)) }
             if (items.isEmpty() && folders.isEmpty()) item {

@@ -69,7 +69,7 @@ private data class Tab(val label: String, val icon: ImageVector, val selectedIco
 
 private val tabs = listOf(
     Tab("캐릭터", Icons.Outlined.People, Icons.Filled.People),
-    Tab("참고 자료", Icons.Outlined.CollectionsBookmark, Icons.Filled.CollectionsBookmark),
+    Tab("시스템", Icons.Outlined.CollectionsBookmark, Icons.Filled.CollectionsBookmark),
     Tab("설정", Icons.Outlined.Settings, Icons.Filled.Settings),
 )
 
