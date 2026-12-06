@@ -22,6 +22,7 @@ class MainActivity : ComponentActivity() {
         space.sgu.next.data.Templates.init(applicationContext)
         space.sgu.next.data.TemplateLibrary.init(applicationContext)
         space.sgu.next.data.StyleLibrary.init(applicationContext)
+        space.sgu.next.data.SavedCharacters.init(applicationContext)
         space.sgu.next.data.Workshop.init(applicationContext)
         space.sgu.next.data.References.init(applicationContext)
         space.sgu.next.data.KeepAlive.watch(applicationContext)

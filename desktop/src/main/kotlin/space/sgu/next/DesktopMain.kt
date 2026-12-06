@@ -91,6 +91,7 @@ fun main() {
     space.sgu.next.data.Templates.init(c)
     space.sgu.next.data.TemplateLibrary.init(c)
     space.sgu.next.data.StyleLibrary.init(c)
+    space.sgu.next.data.SavedCharacters.init(c)
     space.sgu.next.data.Workshop.init(c)
     space.sgu.next.data.References.init(c)
     DesktopHotkey.onHotkey = { DesktopApp.toggle() }

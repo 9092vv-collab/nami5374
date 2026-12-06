@@ -361,6 +361,17 @@ object TemplateLibrary : JsonLibrary("image-templates.json", "lib") {
 }
 
 /** settings/art-styles.json (module 909). data uses the original keys ("model name", Steps, …). */
+/** 앱에 보관하는 이미지 캐릭터 (외형 블록 · 의상 폴더 · 크기 · 자유 프롬프트). 어느 봇에서든 '저장된 캐릭터'로 새로 추가. */
+object SavedCharacters : JsonLibrary("saved-characters.json", "chr") {
+    /** 같은 이름이 있으면 덮어씀. */
+    fun save(name: String, c: JsonObject) {
+        load()
+        val n = name.trim().ifBlank { c.s("name").ifBlank { "캐릭터" } }
+        val data = JsonObject(c - "id")
+        items.firstOrNull { it.s("name") == n }?.let { setData(it.s("id"), data) } ?: add(n, data)
+    }
+}
+
 object StyleLibrary : JsonLibrary("art-styles.json", "sty") {
     const val KIND = "art-style"
 

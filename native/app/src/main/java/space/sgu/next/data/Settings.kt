@@ -327,8 +327,9 @@ object SettingsStore {
         val refs = (obj["_references"] as? JsonObject)?.let { References.importBackup(it) } ?: 0
         val tpls = (obj["_templates"] as? JsonArray)?.mapNotNull { it as? JsonObject }.orEmpty().also { TemplateLibrary.importAll(it) }.size
         val stys = (obj["_styles"] as? JsonArray)?.mapNotNull { it as? JsonObject }.orEmpty().also { StyleLibrary.importAll(it) }.size
+        (obj["_savedChars"] as? JsonArray)?.mapNotNull { it as? JsonObject }?.let { SavedCharacters.importAll(it) }
         (obj["_risuToggles"] as? JsonObject)?.let { t -> appCtx?.let { RisuToggles.importAll(it, t) } }
-        root = migrate(JsonObject(obj - "_characters" - "_secrets" - "_references" - "_templates" - "_styles" - "_risuToggles"))
+        root = migrate(JsonObject(obj - "_characters" - "_secrets" - "_references" - "_templates" - "_styles" - "_risuToggles" - "_savedChars"))
         // 키 목록에 없는 프로바이더 키도 목록에 올려 둠 (화면 표시·다음 백업용)
         val listed = keys.map { it.s("id") }.toSet()
         val missing = providers.mapNotNull { p -> p.sOrNull("keyId")?.takeIf { it !in listed && Secrets.get(it) != null }?.let { it to p } }.distinctBy { it.first }
@@ -348,6 +349,7 @@ object SettingsStore {
                 "_references" to References.exportBackup(),
                 "_templates" to TemplateLibrary.exportAll(),
                 "_styles" to StyleLibrary.exportAll(),
+                "_savedChars" to SavedCharacters.exportAll(),
                 "_risuToggles" to (appCtx?.let { RisuToggles.exportAll(it) } ?: JsonObject(emptyMap())),
             )
             .let { kotlinx.serialization.json.Json { prettyPrint = !includeCharacters }.encodeToString(JsonElement.serializer(), it) }

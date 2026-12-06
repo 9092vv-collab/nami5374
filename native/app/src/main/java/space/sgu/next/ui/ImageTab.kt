@@ -361,6 +361,7 @@ private fun GenCharacterTab(cid: String, openField: (String) -> Unit) {
     var editBlock by remember { mutableStateOf<JsonObject?>(null) }
     var rename by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
+    var saving by remember { mutableStateOf(false) }
     // 폴더 안에 있을 때 뒤로 가기 = 폴더 밖으로
     val insideFolder = c != null && c.arr("blocks").any { it.s("type") == "folder" && it.s("id") == openBlockFolder[c.s("id")] }
     androidx.activity.compose.BackHandler(enabled = insideFolder) { c?.let { openBlockFolder.remove(it.s("id")) } }
@@ -381,14 +382,17 @@ private fun GenCharacterTab(cid: String, openField: (String) -> Unit) {
                 }
                 var addMenu by remember { mutableStateOf(false) }
                 var importing by remember { mutableStateOf(false) }
+                var savedOpen by remember { mutableStateOf(false) }
                 Box {
                     IconButton(onClick = { addMenu = true }) { Icon(Icons.Outlined.Add, "캐릭터 추가") }
                     DropdownMenu(addMenu, onDismissRequest = { addMenu = false }) {
                         DropdownMenuItem(text = { Text("새 캐릭터") }, onClick = { addMenu = false; ImageGenStore.addCharacter(cid) })
+                        DropdownMenuItem(text = { Text("저장된 캐릭터") }, onClick = { addMenu = false; savedOpen = true })
                         DropdownMenuItem(text = { Text("다른 봇에서 외형 가져오기") }, onClick = { addMenu = false; importing = true })
                     }
                 }
                 if (importing) ImportLookDialog(cid) { importing = false }
+                if (savedOpen) SavedCharactersDialog(cid) { savedOpen = false }
             }
         }
         if (c == null) {
@@ -399,10 +403,31 @@ private fun GenCharacterTab(cid: String, openField: (String) -> Unit) {
         item(key = "head") {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(c.s("name"), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                TextButton(onClick = { rename = true }) { Text("이름", color = Sgu.Ink) }
-                TextButton(onClick = { overwriting = charId }) { Text("덮어쓰기", color = Sgu.Ink) }
-                TextButton(onClick = { ImageGenStore.duplicateCharacter(cid, charId) }) { Text("복사", color = Sgu.Ink) }
-                TextButton(onClick = { confirmDelete = true }) { Text("삭제", color = Sgu.Danger) }
+                val pad = PaddingValues(horizontal = 8.dp)
+                TextButton(onClick = { rename = true }, contentPadding = pad) { Text("이름", color = Sgu.Ink) }
+                TextButton(onClick = { overwriting = charId }, contentPadding = pad) { Text("덮어쓰기", color = Sgu.Ink) }
+                TextButton(onClick = { ImageGenStore.duplicateCharacter(cid, charId) }, contentPadding = pad) { Text("복사", color = Sgu.Ink) }
+                TextButton(onClick = { saving = true }, contentPadding = pad) { Text("저장", color = Sgu.Ink) }
+                TextButton(onClick = { confirmDelete = true }, contentPadding = pad) { Text("삭제", color = Sgu.Danger) }
+            }
+            if (saving) {
+                var nm by remember(charId) { mutableStateOf(c.s("name")) }
+                val ctx2 = androidx.compose.ui.platform.LocalContext.current
+                AlertDialog(
+                    onDismissRequest = { saving = false },
+                    title = { Text("캐릭터 저장") },
+                    text = { Column {
+                        InputBox(nm, { nm = it }, placeholder = "저장할 이름")
+                        Text("외형 블록·의상 폴더·크기·자유 프롬프트를 앱에 보관해요. 다른 봇에서 + → 저장된 캐릭터로 불러올 수 있어요. 같은 이름이 있으면 덮어써요.",
+                            style = MaterialTheme.typography.bodySmall, color = Sgu.Sub, modifier = Modifier.padding(top = 8.dp))
+                    } },
+                    confirmButton = { TextButton(onClick = {
+                        space.sgu.next.data.SavedCharacters.save(nm, c); saving = false
+                        android.widget.Toast.makeText(ctx2, "'${nm.trim().ifBlank { c.s("name") }}'을(를) 저장했어요", android.widget.Toast.LENGTH_SHORT).show()
+                    }) { Text("저장", color = Sgu.Ink) } },
+                    dismissButton = { TextButton(onClick = { saving = false }) { Text("취소", color = Sgu.Sub) } },
+                    containerColor = Sgu.Bg,
+                )
             }
             Text("블록 (위에서 아래 순서로 NovelAI에 전달됩니다)", style = MaterialTheme.typography.bodySmall, color = Sgu.Sub, modifier = Modifier.padding(start = 4.dp))
             Text("체크한 블록만 아래 '생성'에 들어가요. 블록을 누르면 내용 편집, 폴더를 누르면 폴더 안으로 들어가요. 길게 누르면 이름·종류·폴더 이동·삭제 메뉴가 열려요. 폴더는 의상이에요: 하나만 체크(입기)할 수 있고, 프리셋의 상반신·하반신 자리에 입은 의상의 상의·하의가 들어가요(이름에 '상'·'하'가 든 블록).",
@@ -996,4 +1021,52 @@ private fun ImportLookDialog(cid: String, target: String? = null, onDismiss: () 
         confirmButton = { if (chosen != null) TextButton(onClick = { chosen = null }) { Text("캐릭터 다시 고르기", color = Sgu.Ink) } else if (bot != null) TextButton(onClick = { bot = null }) { Text("봇 다시 고르기", color = Sgu.Ink) } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("닫기", color = Sgu.Sub) } },
     )
+}
+
+
+/** + → 저장된 캐릭터: 앱에 보관한 캐릭터를 새 캐릭터로 추가 (덮어쓰기 아님). */
+@Composable
+private fun SavedCharactersDialog(cid: String, onDismiss: () -> Unit) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    var rev by remember { mutableStateOf(0) }
+    val list = remember(rev) { space.sgu.next.data.SavedCharacters.load(); space.sgu.next.data.SavedCharacters.items.toList() }
+    var del by remember { mutableStateOf<JsonObject?>(null) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("저장된 캐릭터") },
+        text = {
+            Column(Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState())) {
+                if (list.isEmpty()) Text("저장된 캐릭터가 없어요. 캐릭터 이름 옆 '저장'으로 보관할 수 있어요.", style = MaterialTheme.typography.bodyMedium, color = Sgu.Sub)
+                list.forEach { it2 ->
+                    val d = it2.o("data")
+                    val gb = d.arr("blocks").firstOrNull { ImageGenStore.isGenderBlock(it) }
+                    Row(Modifier.fillMaxWidth().padding(bottom = 8.dp).clip(RoundedCornerShape(16.dp)).border(1.dp, Sgu.Line, RoundedCornerShape(16.dp))
+                        .clickable {
+                            val name = ImageGenStore.importCharacter(cid, d, "저장된 캐릭터")
+                            android.widget.Toast.makeText(ctx, "'$name'을(를) 추가했어요", android.widget.Toast.LENGTH_SHORT).show()
+                            onDismiss()
+                        }.padding(start = 14.dp, end = 4.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(it2.s("name"), style = MaterialTheme.typography.bodyLarge)
+                            Text("블록 ${d.arr("blocks").count { it.s("type") != "folder" }}개 · 의상 ${d.arr("blocks").count { it.s("type") == "folder" }}벌" +
+                                (gb?.let { if (ImageGenStore.isGirl(it)) " · girl" else " · boy" } ?: ""), style = MaterialTheme.typography.bodySmall, color = Sgu.Sub)
+                        }
+                        IconButton(onClick = { del = it2 }) { Icon(Icons.Outlined.Close, "삭제", tint = Sgu.Sub) }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("닫기", color = Sgu.Sub) } },
+        containerColor = Sgu.Bg,
+    )
+    del?.let { d ->
+        AlertDialog(
+            onDismissRequest = { del = null },
+            title = { Text("'${d.s("name")}'을(를) 지울까요?") },
+            text = { Text("앱에 보관한 캐릭터만 지워요. 이미 추가한 캐릭터는 그대로예요.") },
+            confirmButton = { TextButton(onClick = { space.sgu.next.data.SavedCharacters.remove(d.s("id")); del = null; rev++ }) { Text("삭제", color = Sgu.Danger) } },
+            dismissButton = { TextButton(onClick = { del = null }) { Text("취소", color = Sgu.Sub) } },
+            containerColor = Sgu.Bg,
+        )
+    }
 }
