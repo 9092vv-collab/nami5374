@@ -74,7 +74,7 @@ fun FieldEditorScreen(characterId: String, key: String, onBack: () -> Unit) {
     // Save on leave (back gesture, back arrow or ✓).
     DisposableEffect(characterId, key) {
         onDispose {
-            if (!deleted && !latestInvalid && latest != original && CharacterStore.items.any { it.id == characterId }) {
+            if (!deleted && !latestInvalid && latest != original && (characterId == space.sgu.next.data.ImageGenStore.SYSTEM || CharacterStore.items.any { it.id == characterId })) {
                 if (isGen) space.sgu.next.data.ImageGenStore.setText(characterId, key, latest)
                 else CharacterStore.setField(characterId, key, latest)
             }
