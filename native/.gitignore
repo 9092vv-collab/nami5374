@@ -1,5 +1,6 @@
 app/build/
 build/
 .gradle/
+.kotlin/
 app/src/main/res/font/
 local.properties

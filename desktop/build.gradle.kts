@@ -13,7 +13,7 @@ sourceSets {
     main {
         kotlin {
             srcDir("../native/app/src/main/java")
-            exclude("**/MainActivity.kt", "**/data/KeepAlive.kt", "**/data/Secrets.kt")
+            exclude("**/MainActivity.kt", "**/NamiApplication.kt", "**/core/storage/SecretVault.kt")
         }
         resources { srcDir("../native/app/src/main"); include("assets/**", "font/**", "icon/**") }
     }

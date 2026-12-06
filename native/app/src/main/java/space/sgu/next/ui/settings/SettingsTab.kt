@@ -1,0 +1,131 @@
+package space.sgu.next.ui.settings
+
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.CollectionsBookmark
+import androidx.compose.material.icons.outlined.Folder
+import androidx.compose.material.icons.outlined.Key
+import androidx.compose.material.icons.outlined.Memory
+import androidx.compose.material.icons.outlined.Shield
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.rememberTopAppBarState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.unit.dp
+import space.sgu.next.BuildConfig
+import space.sgu.next.core.storage.SecretVault
+import space.sgu.next.data.character.CharacterRepository
+import space.sgu.next.data.reference.ReferenceRepository
+import space.sgu.next.data.settings.SettingsRepository
+import space.sgu.next.ui.components.GroupedCardRow
+import space.sgu.next.ui.components.NamiTopBar
+import space.sgu.next.ui.components.SectionHeader
+import space.sgu.next.ui.theme.NamiColors
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SettingsTab(
+    characterRepository: CharacterRepository,
+    referenceRepository: ReferenceRepository,
+    settingsRepository: SettingsRepository,
+    secretVault: SecretVault,
+) {
+    val characters by characterRepository.state.collectAsState()
+    val references by referenceRepository.state.collectAsState()
+    val settings by settingsRepository.summary.collectAsState()
+    val secretCount by produceState<Int?>(initialValue = null, key1 = secretVault) {
+        value = secretVault.count()
+    }
+
+    val scrollBehavior = TopAppBarDefaults.enterAlwaysScrollBehavior(rememberTopAppBarState())
+
+    Scaffold(
+        containerColor = NamiColors.Bg,
+        modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
+        topBar = {
+            NamiTopBar(
+                title = "설정",
+                scrollBehavior = scrollBehavior,
+            )
+        },
+    ) { pad ->
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(top = pad.calculateTopPadding()),
+            contentPadding = PaddingValues(bottom = 40.dp),
+        ) {
+            item(key = "sec_data") { SectionHeader("저장된 데이터 현황") }
+            item(key = "row_chars") {
+                GroupedCardRow(
+                    index = 0,
+                    total = 4,
+                    title = "캐릭터",
+                    subtitle = "${characters.items.size}개 · 폴더 ${characters.folders.size}개",
+                    icon = Icons.Outlined.Folder,
+                )
+            }
+            item(key = "row_refs") {
+                GroupedCardRow(
+                    index = 1,
+                    total = 4,
+                    title = "참고자료",
+                    subtitle = "${references.items.size}개 · 폴더 ${references.folders.size}개",
+                    icon = Icons.Outlined.CollectionsBookmark,
+                )
+            }
+            item(key = "row_providers") {
+                GroupedCardRow(
+                    index = 2,
+                    total = 4,
+                    title = "프로바이더 · 모델",
+                    subtitle = "프로바이더 ${settings.providerCount}개 · 모델 ${settings.modelCount}개",
+                    icon = Icons.Outlined.Memory,
+                )
+            }
+            item(key = "row_secrets") {
+                GroupedCardRow(
+                    index = 3,
+                    total = 4,
+                    title = "API 키 보관함",
+                    subtitle = secretCount?.let { "암호화된 키 ${it}개 (기존 키스토어 호환)" } ?: "불러오는 중",
+                    icon = Icons.Outlined.Key,
+                )
+            }
+
+            item(key = "sec_app") { SectionHeader("앱 정보") }
+            item(key = "row_safety") {
+                GroupedCardRow(
+                    index = 0,
+                    total = 1,
+                    title = "데이터 보호 모드",
+                    subtitle = "기존 파일의 알 수 없는 필드를 보존하고, 원자적 저장을 사용합니다.",
+                    icon = Icons.Outlined.Shield,
+                )
+            }
+
+            item(key = "version_footer") {
+                Text(
+                    text = "Nami next ${BuildConfig.VERSION_NAME} (빌드 ${BuildConfig.VERSION_CODE})",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = NamiColors.Sub,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 24.dp, vertical = 20.dp),
+                )
+            }
+        }
+    }
+}

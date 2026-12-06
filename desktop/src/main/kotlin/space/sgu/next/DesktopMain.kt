@@ -10,6 +10,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material3.Text
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -20,6 +22,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -28,29 +31,37 @@ import androidx.compose.ui.platform.Configuration
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Tray
-import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
 import kotlinx.coroutines.delay
-import space.sgu.next.data.CharacterStore
-import space.sgu.next.data.SettingsStore
-import space.sgu.next.ui.SguApp
-import space.sgu.next.ui.SguTheme
+import space.sgu.next.ui.main.MainShell
+import space.sgu.next.ui.theme.NamiTheme
 import java.io.File
 
 object DesktopApp {
-    val dataDir: File = (System.getenv("APPDATA")?.let { File(it, "Nami next") } ?: File(System.getProperty("user.home"), ".nami-next")).apply { mkdirs() }
+    val dataDir: File = (System.getenv("APPDATA")?.let { File(it, "Nami next") }
+        ?: File(System.getProperty("user.home"), ".nami-next")).apply { mkdirs() }
     val ctx = android.content.Context(dataDir)
     var frame: java.awt.Frame? = null
+
     /** 창 보이기 (false면 작업표시줄에서도 사라지고 백그라운드로 계속 동작). */
     var visible by mutableStateOf(true)
-    fun toggle() { visible = !visible }
+
+    fun toggle() {
+        visible = !visible
+    }
+
     /** 숨겼다가 다시 보일 때 맨 앞으로. */
     fun bringToFront() {
         val f = frame ?: return
-        if (f.extendedState and java.awt.Frame.ICONIFIED != 0) f.extendedState = f.extendedState and java.awt.Frame.ICONIFIED.inv()
-        f.isAlwaysOnTop = true; f.toFront(); f.requestFocus(); f.isAlwaysOnTop = false
+        if (f.extendedState and java.awt.Frame.ICONIFIED != 0) {
+            f.extendedState = f.extendedState and java.awt.Frame.ICONIFIED.inv()
+        }
+        f.isAlwaysOnTop = true
+        f.toFront()
+        f.requestFocus()
+        f.isAlwaysOnTop = false
     }
 }
 
@@ -59,15 +70,40 @@ object DesktopToast {
     var text by mutableStateOf<String?>(null)
     private var seq by mutableStateOf(0)
     private var long = false
-    fun show(t: String, isLong: Boolean) { javax.swing.SwingUtilities.invokeLater { text = t; long = isLong; seq++ } }
+
+    fun show(t: String, isLong: Boolean) {
+        javax.swing.SwingUtilities.invokeLater {
+            text = t
+            long = isLong
+            seq++
+        }
+    }
+
     @androidx.compose.runtime.Composable
     fun Host() {
         val s = seq
-        LaunchedEffect(s) { if (text != null) { delay(if (long) 3500 else 2000); if (seq == s) text = null } }
-        Box(Modifier.fillMaxSize().padding(bottom = 96.dp), contentAlignment = Alignment.BottomCenter) {
+        LaunchedEffect(s) {
+            if (text != null) {
+                delay(if (long) 3500 else 2000)
+                if (seq == s) text = null
+            }
+        }
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(bottom = 96.dp),
+            contentAlignment = Alignment.BottomCenter,
+        ) {
             AnimatedVisibility(text != null, enter = fadeIn(), exit = fadeOut()) {
-                Text(text ?: "", color = Color.White, modifier = Modifier.widthIn(max = 520.dp).clip(RoundedCornerShape(20.dp))
-                    .background(Color(0xE6222222)).padding(horizontal = 18.dp, vertical = 10.dp))
+                Text(
+                    text = text ?: "",
+                    color = Color.White,
+                    modifier = Modifier
+                        .widthIn(max = 520.dp)
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(Color(0xE6222222))
+                        .padding(horizontal = 18.dp, vertical = 10.dp),
+                )
             }
         }
     }
@@ -79,39 +115,51 @@ object DesktopBack {
     private val list = mutableListOf<Handler>()
     fun add(h: Handler) { list.add(h) }
     fun remove(h: Handler) { list.remove(h) }
-    /** 처리했으면 true. */
-    fun back(): Boolean { val h = list.lastOrNull { it.enabled() } ?: return false; h.onBack(); return true }
+    fun back(): Boolean {
+        val h = list.lastOrNull { it.enabled() } ?: return false
+        h.onBack()
+        return true
+    }
 }
 
 fun main() {
-    space.sgu.next.ui.Platform.desktop = true
-    val c = DesktopApp.ctx
-    CharacterStore.init(c)
-    SettingsStore.init(c)
-    space.sgu.next.data.Templates.init(c)
-    space.sgu.next.data.TemplateLibrary.init(c)
-    space.sgu.next.data.StyleLibrary.init(c)
-    space.sgu.next.data.SavedCharacters.init(c)
-    space.sgu.next.data.Workshop.init(c)
-    space.sgu.next.data.References.init(c)
+    val container = AppContainer(DesktopApp.dataDir)
+    container.preloadReadOnly()
     DesktopHotkey.onHotkey = { DesktopApp.toggle() }
     DesktopHotkey.start()
+
     application {
         val state = rememberWindowState(width = 1280.dp, height = 860.dp)
-        // 작업표시줄 옆 알림 영역 아이콘: 숨겨 둔 동안에도 보이기·종료
-        Tray(icon = androidx.compose.ui.graphics.vector.rememberVectorPainter(androidx.compose.material.icons.Icons.Filled.AutoAwesome.let { it }),
-            tooltip = "Nami next (${DesktopHotkey.label()})", onAction = { DesktopApp.toggle() },
+        Tray(
+            icon = rememberVectorPainter(Icons.Filled.AutoAwesome),
+            tooltip = "Nami next (${DesktopHotkey.label()})",
+            onAction = { DesktopApp.toggle() },
             menu = {
                 Item(if (DesktopApp.visible) "숨기기" else "보이기", onClick = { DesktopApp.toggle() })
                 Item("종료", onClick = ::exitApplication)
-            })
-        Window(onCloseRequest = ::exitApplication, state = state, title = "Nami next", visible = DesktopApp.visible,
-            onPreviewKeyEvent = { e -> if (e.type == KeyEventType.KeyDown && e.key == Key.Escape) DesktopBack.back() else false }) {
+            },
+        )
+        Window(
+            onCloseRequest = ::exitApplication,
+            state = state,
+            title = "Nami next",
+            visible = DesktopApp.visible,
+            onPreviewKeyEvent = { e ->
+                if (e.type == KeyEventType.KeyDown && e.key == Key.Escape) DesktopBack.back() else false
+            },
+        ) {
             DesktopApp.frame = window
-            LaunchedEffect(DesktopApp.visible) { if (DesktopApp.visible) { delay(60); DesktopApp.bringToFront() } }
+            LaunchedEffect(DesktopApp.visible) {
+                if (DesktopApp.visible) {
+                    delay(60)
+                    DesktopApp.bringToFront()
+                }
+            }
             BoxWithConstraints(Modifier.fillMaxSize()) {
-                CompositionLocalProvider(LocalConfiguration provides Configuration(maxWidth.value.toInt(), maxHeight.value.toInt())) {
-                    SguTheme { SguApp() }
+                CompositionLocalProvider(
+                    LocalConfiguration provides Configuration(maxWidth.value.toInt(), maxHeight.value.toInt()),
+                ) {
+                    NamiTheme { MainShell(container = container) }
                     DesktopToast.Host()
                 }
             }

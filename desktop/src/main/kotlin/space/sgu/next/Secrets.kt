@@ -1,11 +1,12 @@
-package space.sgu.next.data
+package space.sgu.next.core.storage
 
-import android.content.Context
-import kotlinx.serialization.json.JsonElement
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.jsonObject
 import java.io.File
 import java.security.SecureRandom
 import java.util.Base64
@@ -13,53 +14,91 @@ import javax.crypto.Cipher
 import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.SecretKeySpec
 
-/** PC판: API 키를 이 PC의 사용자 폴더에 둔 AES 키로 암호화해 저장 (안드로이드판은 키스토어). */
-object Secrets {
-    private lateinit var file: File
-    private lateinit var keyFile: File
-    private val enc = mutableMapOf<String, String>()
+/**
+ * Desktop AES-GCM secret store compatible with existing PC Nami next files:
+ * - %APPDATA%/Nami next/secrets.json
+ * - %APPDATA%/Nami next/secrets.key
+ *
+ * Strictly read-only on load; only creates secrets.key or writes secrets.json on explicit put/remove.
+ */
+class SecretVault(
+    private val file: File,
+) {
+    private val keyFile: File = File(file.parentFile, "secrets.key")
+    private val mutex = Mutex()
+    private val encrypted = mutableMapOf<String, String>()
+    private var loaded = false
 
-    fun init(ctx: Context) {
-        if (::file.isInitialized) return
-        file = File(ctx.filesDir, "secrets.json")
-        keyFile = File(ctx.filesDir, "secrets.key")
-        runCatching {
-            CardIO.json.parseToJsonElement(file.readText()).jsonObject.forEach { (k, v) -> (v as? JsonPrimitive)?.contentOrNull?.let { enc[k] = it } }
+    suspend fun loadIfNeeded() {
+        mutex.withLock {
+            if (loaded) return
+            val raw = AtomicFileStore.readTextOrNull(file)
+            JsonCodec.parseObjectOrNull(raw)?.forEach { (k, v) ->
+                (v as? JsonPrimitive)?.contentOrNull?.let { encrypted[k] = it }
+            }
+            loaded = true
         }
     }
 
-    private fun key(): SecretKeySpec {
-        if (!keyFile.exists()) keyFile.writeBytes(ByteArray(32).also { SecureRandom().nextBytes(it) })
-        return SecretKeySpec(keyFile.readBytes(), "AES")
+    suspend fun get(id: String?): String? {
+        if (id.isNullOrBlank()) return null
+        loadIfNeeded()
+        val encoded = mutex.withLock { encrypted[id] } ?: return null
+        return withContext(Dispatchers.IO) {
+            if (!keyFile.isFile) return@withContext null
+            runCatching {
+                val (ivB64, dataB64) = encoded.split(":", limit = 2)
+                val cipher = Cipher.getInstance(TRANSFORMATION)
+                cipher.init(Cipher.DECRYPT_MODE, readExistingKey(), GCMParameterSpec(GCM_TAG_BITS, decodeB64(ivB64)))
+                String(cipher.doFinal(decodeB64(dataB64)), Charsets.UTF_8)
+            }.getOrNull()
+        }
     }
 
-    private fun b64(b: ByteArray) = Base64.getEncoder().encodeToString(b)
-    private fun unb64(s: String) = Base64.getDecoder().decode(s)
-
-    @Synchronized
-    fun put(id: String, value: String) {
-        val iv = ByteArray(12).also { SecureRandom().nextBytes(it) }
-        val c = Cipher.getInstance("AES/GCM/NoPadding")
-        c.init(Cipher.ENCRYPT_MODE, key(), GCMParameterSpec(128, iv))
-        enc[id] = b64(iv) + ":" + b64(c.doFinal(value.toByteArray(Charsets.UTF_8)))
-        save()
+    suspend fun put(id: String, value: String) {
+        loadIfNeeded()
+        val encoded = withContext(Dispatchers.IO) {
+            val iv = ByteArray(12).also { SecureRandom().nextBytes(it) }
+            val cipher = Cipher.getInstance(TRANSFORMATION)
+            cipher.init(Cipher.ENCRYPT_MODE, getOrCreateKey(), GCMParameterSpec(GCM_TAG_BITS, iv))
+            "${encodeB64(iv)}:${encodeB64(cipher.doFinal(value.toByteArray(Charsets.UTF_8)))}"
+        }
+        val snapshot = mutex.withLock {
+            encrypted[id] = encoded
+            JsonObject(encrypted.mapValues { JsonPrimitive(it.value) })
+        }
+        AtomicFileStore.writeTextAtomic(file, JsonCodec.encode(snapshot))
     }
 
-    @Synchronized
-    fun get(id: String?): String? {
-        val v = enc[id ?: return null] ?: return null
-        return runCatching {
-            val (iv, data) = v.split(":", limit = 2)
-            val c = Cipher.getInstance("AES/GCM/NoPadding")
-            c.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, unb64(iv)))
-            String(c.doFinal(unb64(data)), Charsets.UTF_8)
-        }.getOrNull()
+    suspend fun remove(id: String) {
+        loadIfNeeded()
+        val snapshot = mutex.withLock {
+            if (encrypted.remove(id) == null) return
+            JsonObject(encrypted.mapValues { JsonPrimitive(it.value) })
+        }
+        AtomicFileStore.writeTextAtomic(file, JsonCodec.encode(snapshot))
     }
 
-    @Synchronized
-    fun remove(id: String) { if (enc.remove(id) != null) save() }
+    suspend fun count(): Int {
+        loadIfNeeded()
+        return mutex.withLock { encrypted.size }
+    }
 
-    private fun save() {
-        file.writeText(CardIO.json.encodeToString(JsonElement.serializer(), JsonObject(enc.mapValues { JsonPrimitive(it.value) })))
+    private fun readExistingKey(): SecretKeySpec = SecretKeySpec(keyFile.readBytes(), "AES")
+
+    private suspend fun getOrCreateKey(): SecretKeySpec {
+        if (!keyFile.isFile) {
+            val keyBytes = ByteArray(32).also { SecureRandom().nextBytes(it) }
+            AtomicFileStore.writeBytesAtomic(keyFile, keyBytes)
+        }
+        return readExistingKey()
+    }
+
+    private fun encodeB64(bytes: ByteArray): String = Base64.getEncoder().encodeToString(bytes)
+    private fun decodeB64(text: String): ByteArray = Base64.getDecoder().decode(text)
+
+    companion object {
+        private const val TRANSFORMATION = "AES/GCM/NoPadding"
+        private const val GCM_TAG_BITS = 128
     }
 }

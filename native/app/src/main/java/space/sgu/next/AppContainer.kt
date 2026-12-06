@@ -1,0 +1,35 @@
+package space.sgu.next
+
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import space.sgu.next.core.media.ThumbnailCache
+import space.sgu.next.core.storage.SecretVault
+import space.sgu.next.data.character.CharacterRepository
+import space.sgu.next.data.reference.ReferenceRepository
+import space.sgu.next.data.settings.SettingsRepository
+import java.io.File
+
+/**
+ * Application-scoped dependency container shared by Android and Desktop builds.
+ */
+class AppContainer(
+    filesDir: File,
+    val secretVault: SecretVault = SecretVault(File(filesDir, "secrets.json")),
+) {
+    val appScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    val thumbnailCache: ThumbnailCache = ThumbnailCache()
+    val characterRepository: CharacterRepository = CharacterRepository(File(filesDir, "characters"))
+    val referenceRepository: ReferenceRepository = ReferenceRepository(File(filesDir, "references"))
+    val settingsRepository: SettingsRepository = SettingsRepository(File(filesDir, "settings.json"))
+
+    /** Loads existing user data in read-only mode on startup. Never overwrites existing files. */
+    fun preloadReadOnly() {
+        appScope.launch { characterRepository.refresh() }
+        appScope.launch { referenceRepository.refresh() }
+        appScope.launch { settingsRepository.load() }
+        appScope.launch { secretVault.loadIfNeeded() }
+    }
+}
