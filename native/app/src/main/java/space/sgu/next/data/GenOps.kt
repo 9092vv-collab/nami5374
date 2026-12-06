@@ -76,9 +76,9 @@ object GenOps {
         else -> e
     }
 
-    /** 지금 그림체 모델이 V5M이면 네거티브를 아예 안 씀(생성 때도 안 보냄): AI에게 안 보여 주고, 써도 버림. */
-    fun noNegatives(g: JsonObject?): Boolean =
-        (SettingsStore.root.o("imageStyle")?.sOrNull("model") ?: g?.o("style")?.s("model")) == NaiModels.V5_MEDIUM
+    /** 예전엔 V5M이면 네거티브를 안 썼는데, NAI 공홈도 V5M에 네거티브를 보내서 이제는 늘 씀. */
+    @Suppress("UNUSED_PARAMETER")
+    fun noNegatives(g: JsonObject?): Boolean = false
     private val NEG_KEYS = setOf("assetNegative", "asset_negative", "negative", "freeNegative")
     private fun dropNeg(e: JsonElement?): JsonElement? = when (e) {
         is JsonObject -> JsonObject(e.filterKeys { it !in NEG_KEYS }.mapValues { (k, v) ->

@@ -155,12 +155,17 @@ object ImageGenStore {
     /** An empty imageGen with one character and no presets (original defaultImageGen). */
     fun blankState(): JsonObject = defaults()
 
+    /** NAI 공홈 V5 기본 네거티브(uc 프리셋)와 Standard 퀄리티 태그. */
+    const val DEFAULT_NEGATIVE = "nsfw, lowres, artistic error, film grain, scan artifacts, worst quality, bad quality, jpeg artifacts, very displeasing, chromatic aberration, dithering, halftone, screentone, multiple views, logo, too many watermarks, negative space, blank page"
+    const val DEFAULT_QUALITY = "very aesthetic, masterpiece, no text"
+
     private fun defaults(): JsonObject {
         val c = newCharacter("캐릭터 1")
         return buildJsonObject {
             put("style", buildJsonObject {
                 put("steps", JsonPrimitive(28)); put("guidance", JsonPrimitive(5)); put("rescale", JsonPrimitive(0))
-                put("sampler", JsonPrimitive("k_euler_ancestral")); put("prompt", JsonPrimitive("")); put("negative", JsonPrimitive(""))
+                put("sampler", JsonPrimitive("k_euler_ancestral")); put("prompt", JsonPrimitive("")); put("negative", JsonPrimitive(DEFAULT_NEGATIVE))
+                put("quality", JsonPrimitive(DEFAULT_QUALITY))
                 put("providerId", JsonNull); put("model", JsonPrimitive(NaiModels.list[0].first))
             })
             put("characters", JsonArray(listOf(c)))
@@ -615,7 +620,7 @@ object ImageGenStore {
             CharJob(pp, nn, center)
         }
         val (w, h) = sizeDims(preset.o("size"))
-        return Job(joinSections(style.s("prompt"), preset.s("assetPrompt"), style.s("quality")),  // 그림체 → 동작(에셋) → 퀄리티 태그
+        return Job(joinSections(style.s("prompt"), preset.s("assetPrompt"), style.s("quality").ifBlank { DEFAULT_QUALITY }),  // 그림체 → 동작(에셋) → 퀄리티 태그
             joinTags(style.s("negative"), preset.s("assetNegative")), w, h, chars)
     }
 
@@ -624,18 +629,18 @@ object ImageGenStore {
         val freeIds = c.arr("blocks").filter { !(it["free"]?.toString() == "false") }.map { it.s("id") }.toSet()
         val (pp, nn) = charPrompts(c, freeIds, c.s("freePrompt"), c.s("freeNegative"))
         val (w, h) = sizeDims(c.o("size"))
-        return Job(joinSections(style.s("prompt"), style.s("quality")), joinTags(style.s("negative")), w, h, listOf(CharJob(pp, nn, null)))
+        return Job(joinSections(style.s("prompt"), style.s("quality").ifBlank { DEFAULT_QUALITY }), joinTags(style.s("negative")), w, h, listOf(CharJob(pp, nn, null)))
     }
 
     // ---------- NovelAI request (module 951 buildNaiBody) ----------
 
     fun buildBody(job: Job, style: JsonObject?, model: String, seed: Long): JsonObject {
         val medium = model == NaiModels.V5_MEDIUM
-        // V5 Full Medium is a distilled model with fixed settings: 14 steps, Euler Ancestral, heavy UC preset, no negatives / CFG rescale.
+        // V5 Full Medium: 14 steps, Euler Ancestral, no CFG rescale (negatives are sent like on the website).
         val steps = if (medium) 14 else (style.d("steps") ?: 28.0).toInt()
         val sampler = if (medium) "k_euler_ancestral" else style.s("sampler").ifBlank { "k_euler_ancestral" }
-        val baseNeg = if (medium) "" else job.baseNegative
-        val chars = job.chars.map { if (medium) it.copy(negative = "") else it }
+        val baseNeg = job.baseNegative   // V5M도 네거티브를 받음 (공홈과 같음)
+        val chars = job.chars
         val useCoords = chars.any { it.center != null }
         fun center(c: CharJob) = buildJsonObject {
             put("x", JsonPrimitive(c.center?.first ?: 0.5)); put("y", JsonPrimitive(c.center?.second ?: 0.5))
