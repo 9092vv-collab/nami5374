@@ -287,6 +287,14 @@ open class JsonLibrary(private val fileName: String, private val idPrefix: Strin
 
     fun rename(id: String, name: String) { edit(id) { it.with("name" to JsonPrimitive(name.trim().ifBlank { it.s("name") })) } }
     fun setData(id: String, data: JsonObject) { edit(id) { it.with("data" to data) } }
+    /** 템플릿에 현재 설정 저장: 기본 템플릿이면 버전을 올려서 다른 캐릭터에 '업데이트 있음'으로 보임. 올린 버전(기본 아니면 0). */
+    fun saveFrom(id: String, data: JsonObject): Long {
+        load()
+        val base = items.any { it.s("id") == id && it.b("base") }
+        val r = if (base) System.currentTimeMillis() else 0L
+        edit(id) { if (base) it.with("data" to data, "rev" to JsonPrimitive(r), "edited" to JsonPrimitive(true)) else it.with("data" to data) }
+        return r
+    }
 
     fun toggleFavorite(id: String) {
         load()
@@ -364,6 +372,25 @@ object TemplateLibrary : JsonLibrary("image-templates.json", "lib") {
     fun addOwned(cid: String, name: String, data: JsonObject): String { val id = add(name, data); patchItem(id) { it.with("owner" to JsonPrimitive(cid)) }; return id }
 
     private fun rev(it: JsonObject?) = it?.d("rev")?.toLong() ?: 0L
+
+    /** 지금 쓰는 기본 템플릿이 다른 캐릭터에서 저장돼 새 버전이 있는지. */
+    fun hasUpdate(g: JsonObject): Boolean {
+        val id = g.sOrNull("templateId") ?: return false
+        load()
+        val lib = items.firstOrNull { it.s("id") == id && it.b("base") } ?: return false
+        return rev(lib) > (g.o("templateRevs")?.d(id)?.toLong() ?: 0L)
+    }
+
+    /** 사용자가 직접 누를 때만: 백업을 남기고 최신 기본 템플릿 배치·프리셋을 받음. */
+    fun pull(cid: String) {
+        ImageGenStore.backupBeforeSync(cid)
+        ImageGenStore.update(cid) { refreshBase(it) }
+    }
+
+    fun markSeen(cid: String, id: String, r: Long) {
+        if (r <= 0) return
+        ImageGenStore.update(cid) { it.with("templateRevs" to JsonObject(it.o("templateRevs").orEmptyObj() + (id to JsonPrimitive(r)))) }
+    }
 
     /** 기본 템플릿의 배치·프리셋이 다른 캐릭터에서 바뀌었으면 이 캐릭터에도 반영 (태그·생성 이미지·추가 블록은 유지). */
     fun refreshBase(g: JsonObject): JsonObject {

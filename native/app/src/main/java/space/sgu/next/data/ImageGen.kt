@@ -182,10 +182,13 @@ object ImageGenStore {
     /** 그림체 설정은 모든 캐릭터 공용 (설정의 "imageStyle"). 없으면 처음 연 캐릭터의 그림체로 시작. */
     private fun globalStyle(): JsonObject? = SettingsStore.root.o("imageStyle")?.takeIf { it.isNotEmpty() }
 
+    /** 기본 템플릿을 받기 전 상태를 남겨 둠 (imagegen.before-sync.json). */
+    fun backupBeforeSync(cid: String) = runCatching { file(cid).copyTo(File(CharacterStore.dir(cid), "imagegen.before-sync.json"), overwrite = true) }
+
     fun load(cid: String): JsonObject {
         val g0 = loadOwn(cid)
         // 기본 템플릿 배치가 바뀌었으면 반영 (바뀐 게 없으면 그대로)
-        val g = if (cid == SYSTEM) g0 else TemplateLibrary.refreshBase(g0).also { if (it !== g0) { cache[cid] = it; val t = CardIO.json.encodeToString(JsonElement.serializer(), it); CharacterStore.io.launch { file(cid).writeText(t) } } }
+        val g = g0   // 기본 템플릿 변경은 자동으로 받지 않음 (프리셋 템플릿 화면에서 직접 받기)
         val gs = globalStyle()
         if (gs == null) { g.o("style")?.let { st -> SettingsStore.update { it["imageStyle"] = st } }; return g }
         return if (g.o("style") == gs) g else g.with("style" to gs)
@@ -219,7 +222,6 @@ object ImageGenStore {
         o.o("style")?.let { st -> if (st != globalStyle()) SettingsStore.update { it["imageStyle"] = st } }
         cache[cid] = o
         if (cid == SYSTEM) { version++; return }
-        TemplateLibrary.onProjectSaved(cid, o)
         val text = CardIO.json.encodeToString(JsonElement.serializer(), o)
         CharacterStore.io.launch { file(cid).writeText(text) }
         version++
