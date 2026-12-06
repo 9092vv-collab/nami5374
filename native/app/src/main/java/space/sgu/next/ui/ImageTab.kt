@@ -621,6 +621,19 @@ private fun BlockDialog(cid: String, charId: String, b0: JsonObject, folders: Li
     val isFolder = b.s("type") == "folder"
     val base = remember(ImageGenStore.version) { ImageGenStore.character(ImageGenStore.load(cid), charId)?.arr("blocks")?.let { ImageGenStore.isBase(it, b) } ?: false }
     var name by remember(id) { mutableStateOf(b.s("name")) }
+    var folderDel by remember(id) { mutableStateOf(false) }
+    if (folderDel) {
+        val kids = remember(id) { ImageGenStore.character(ImageGenStore.load(cid), charId)?.arr("blocks")?.count { it.sOrNull("folderId") == id } ?: 0 }
+        AlertDialog(
+            onDismissRequest = { folderDel = false },
+            title = { Text("'${b.s("name")}'을(를) 정말 삭제할까요?") },
+            text = { Text("안의 블록 ${kids}개도 함께 지워지고, 프리셋에서 켜 둔 것도 빠져요.") },
+            confirmButton = { TextButton(onClick = { folderDel = false; ImageGenStore.deleteFolder(cid, charId, id); onDismiss() }) { Text("삭제", color = Sgu.Danger) } },
+            dismissButton = { TextButton(onClick = { folderDel = false }) { Text("취소", color = Sgu.Ink) } },
+            containerColor = Sgu.Bg,
+        )
+        return
+    }
     fun patch(vararg pairs: Pair<String, kotlinx.serialization.json.JsonElement>) =
         ImageGenStore.patchBlocks(cid, charId) { l -> val i = l.indexOfFirst { it.s("id") == id }; if (i >= 0) l[i] = l[i].with(*pairs) }
     // 같은 줄(같은 폴더 안 / 폴더끼리)에서만 한 칸 위·아래로
@@ -682,13 +695,9 @@ private fun BlockDialog(cid: String, charId: String, b0: JsonObject, folders: Li
         confirmButton = { TextButton(onClick = { if (!base) patch("name" to JsonPrimitive(name)); onDismiss() }) { Text("완료", color = Sgu.Ink) } },
         dismissButton = if (base) null else ({
             TextButton(onClick = {
-                ImageGenStore.patchBlocks(cid, charId) { l ->
-                    l.removeAll { it.s("id") == id }
-                    // Deleting a folder keeps its blocks (they move out of the folder).
-                    for (i in l.indices) if (l[i].sOrNull("folderId") == id) l[i] = l[i].with("folderId" to kotlinx.serialization.json.JsonNull)
-                }
-                onDismiss()
-            }) { Text(if (isFolder) "폴더 삭제 (블록은 유지)" else "블록 삭제", color = Sgu.Danger) }
+                if (isFolder) folderDel = true
+                else { ImageGenStore.patchBlocks(cid, charId) { l -> l.removeAll { it.s("id") == id } }; onDismiss() }
+            }) { Text(if (isFolder) "삭제" else "블록 삭제", color = Sgu.Danger) }
         }),
         containerColor = Sgu.Card,
     )
@@ -747,6 +756,7 @@ fun GenPresetScreen(cid: String, presetId: String, openField: (String) -> Unit, 
     var showPrompt by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
     var addChar by remember { mutableStateOf(false) }
+    var roleFor by remember { mutableStateOf<String?>(null) }   // 역할변경할 캐릭터 id
     val collapsed = remember { mutableStateMapOf<String, Boolean>() }
     val images = p.arr("images")
     val typeLabel = if (p.s("imageType") == "emotion") "감정" else "추가 에셋"
@@ -816,6 +826,7 @@ fun GenPresetScreen(cid: String, presetId: String, openField: (String) -> Unit, 
                             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().clickable { collapsed[pc.s("id")] = open }) {
                                 Icon(Icons.Outlined.KeyboardArrowDown, if (open) "접기" else "펼치기", Modifier.rotate(if (open) 0f else -90f), tint = Sgu.Sub)
                                 Text("  캐릭터${idx + 1} · ${c.s("name")}", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                TextButton(onClick = { roleFor = c.s("id") }, contentPadding = PaddingValues(horizontal = 8.dp)) { Text("역할변경", color = Sgu.Ink) }
                                 IconButton(onClick = { ImageGenStore.patchPreset(cid, presetId) { pr -> pr.with("chars" to kotlinx.serialization.json.JsonArray(pr.arr("chars").filter { it.s("id") != pc.s("id") })) } }) {
                                     Icon(Icons.Outlined.Close, "이 프리셋에서 빼기", tint = Sgu.Ink)
                                 }
@@ -874,6 +885,9 @@ fun GenPresetScreen(cid: String, presetId: String, openField: (String) -> Unit, 
             },
             confirmButton = { TextButton(onClick = { showPrompt = false }) { Text("닫기", color = Sgu.Ink) } }, containerColor = Sgu.Card,
         )
+    }
+    roleFor?.let { fromId ->
+        RoleChangeDialog(cid, fromId, onDismiss = { roleFor = null }) { toId -> ImageGenStore.changeRole(cid, listOf(presetId), fromId, toId) }
     }
     if (addChar) {
         val missing = g.arr("characters").filter { c -> p.arr("chars").none { it.s("characterId") == c.s("id") } }
@@ -1093,4 +1107,36 @@ fun SystemStyleScreen(openField: (String) -> Unit, openRoute: (String) -> Unit, 
             }
         })
     }) { pad -> Box(Modifier.padding(top = pad.calculateTopPadding())) { StyleTab(space.sgu.next.data.ImageGenStore.SYSTEM, openField) } }
+}
+
+
+/** 역할변경: 같은 성별 캐릭터 중에서 고르기. [onPick]은 바뀐 프리셋 수를 돌려줌. */
+@Composable
+fun RoleChangeDialog(cid: String, fromId: String, onDismiss: () -> Unit, onPick: (String) -> Int) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val g = remember(cid, ImageGenStore.version) { ImageGenStore.load(cid) }
+    val from = ImageGenStore.character(g, fromId)
+    val list = ImageGenStore.roleCandidates(g, fromId)
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("역할변경 · ${from?.s("name").orEmpty()}") },
+        text = {
+            Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
+                if (list.isEmpty()) Text("바꿀 수 있는 캐릭터가 없어요. (${if (ImageGenStore.genderOf(from) == "남") "남캐" else "여캐"} 자리는 같은 성별끼리만 바꿀 수 있어요)", style = MaterialTheme.typography.bodyMedium, color = Sgu.Sub)
+                list.forEach { c ->
+                    Row(Modifier.fillMaxWidth().padding(bottom = 8.dp).clip(RoundedCornerShape(16.dp)).border(1.dp, Sgu.Line, RoundedCornerShape(16.dp))
+                        .clickable {
+                            val n = onPick(c.s("id"))
+                            android.widget.Toast.makeText(ctx, if (n > 0) "'${c.s("name")}'(으)로 바꿨어요" else "바꾸지 못했어요 (이미 그 캐릭터가 들어 있어요)", android.widget.Toast.LENGTH_SHORT).show()
+                            onDismiss()
+                        }.padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(c.s("name"), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                        ImageGenStore.genderOf(c)?.let { Text(if (it == "여") "girl" else "boy", style = MaterialTheme.typography.labelMedium, color = Sgu.Sub) }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("닫기", color = Sgu.Sub) } },
+        containerColor = Sgu.Bg,
+    )
 }

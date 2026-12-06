@@ -178,7 +178,9 @@ object ImageGenStore {
     private fun globalStyle(): JsonObject? = SettingsStore.root.o("imageStyle")?.takeIf { it.isNotEmpty() }
 
     fun load(cid: String): JsonObject {
-        val g = loadOwn(cid)
+        val g0 = loadOwn(cid)
+        // 기본 템플릿 배치가 바뀌었으면 반영 (바뀐 게 없으면 그대로)
+        val g = if (cid == SYSTEM) g0 else TemplateLibrary.refreshBase(g0).also { if (it !== g0) { cache[cid] = it; val t = CardIO.json.encodeToString(JsonElement.serializer(), it); CharacterStore.io.launch { file(cid).writeText(t) } } }
         val gs = globalStyle()
         if (gs == null) { g.o("style")?.let { st -> SettingsStore.update { it["imageStyle"] = st } }; return g }
         return if (g.o("style") == gs) g else g.with("style" to gs)
@@ -212,6 +214,7 @@ object ImageGenStore {
         o.o("style")?.let { st -> if (st != globalStyle()) SettingsStore.update { it["imageStyle"] = st } }
         cache[cid] = o
         if (cid == SYSTEM) { version++; return }
+        TemplateLibrary.onProjectSaved(cid, o)
         val text = CardIO.json.encodeToString(JsonElement.serializer(), o)
         CharacterStore.io.launch { file(cid).writeText(text) }
         version++
@@ -373,6 +376,62 @@ object ImageGenStore {
         if (i < 0) p
         else if (pos.s("mode") == "auto") p.with("chars" to JsonArray(chars.map { it.with("pos" to normalizePos(null)) }))
         else p.with("chars" to JsonArray(normalizePositions(chars.mapIndexed { j, c -> if (j == i) c.with("pos" to pos) else c }, listOf(i))))
+    }
+
+    /** 성별: "여"/"남", 성별 블록이 없으면 null. */
+    fun genderOf(c: JsonObject?): String? = c?.arr("blocks")?.firstOrNull { isGenderBlock(it) }?.let { if (isGirl(it)) "여" else "남" }
+
+    /** 역할변경 후보: [fromId]와 같은 성별인 다른 캐릭터 (성별을 모르면 전부). */
+    fun roleCandidates(g: JsonObject, fromId: String): List<JsonObject> {
+        val gender = genderOf(character(g, fromId))
+        return g.arr("characters").filter { it.s("id") != fromId && (gender == null || genderOf(it) == null || genderOf(it) == gender) }
+    }
+
+    /**
+     * 역할변경: 프리셋들에서 [fromId] 자리를 [toId]로 바꿈. 위치·추가 프롬프트는 그대로,
+     * 켠 블록은 새 캐릭터의 같은 이름 블록(폴더 이름까지 같게)으로 이어서 켬. 같은 성별끼리만. 바뀐 프리셋 수.
+     */
+    fun changeRole(cid: String, presetIds: Collection<String>, fromId: String, toId: String): Int {
+        var n = 0
+        update(cid) { g ->
+            val from = character(g, fromId) ?: return@update g
+            val to = character(g, toId) ?: return@update g
+            val gf = genderOf(from); val gt = genderOf(to)
+            if (gf != null && gt != null && gf != gt) return@update g
+            fun norm(x: String) = x.substringBefore(':').filterNot { it.isWhitespace() }.lowercase()
+            fun key(list: List<JsonObject>, b: JsonObject) = (b.sOrNull("folderId")?.let { f -> list.firstOrNull { it.s("id") == f }?.s("name") }?.let(::norm) ?: "") + "/" + norm(b.s("name"))
+            val fb = from.arr("blocks"); val tb = to.arr("blocks")
+            val toByKey = tb.associateBy { key(tb, it) }
+            val map = fb.associate { b -> b.s("id") to toByKey[key(fb, b)]?.s("id") }
+            g.mapList("presets") { l ->
+                for (i in l.indices) {
+                    val pr = l[i]
+                    if (pr.s("id") !in presetIds) continue
+                    if (pr.arr("chars").any { it.s("characterId") == toId }) continue   // 이미 그 캐릭터가 들어 있는 프리셋은 건너뜀
+                    var changed = false
+                    val chars = pr.arr("chars").map { pc ->
+                        if (pc.s("characterId") != fromId) pc else {
+                            changed = true
+                            pc.with("characterId" to JsonPrimitive(toId), "blockIds" to JsonArray(blockIds(pc).mapNotNull { map[it] }.distinct().map { JsonPrimitive(it) }))
+                        }
+                    }
+                    if (changed) { l[i] = pr.with("chars" to JsonArray(chars)); n++ }
+                }
+            }
+        }
+        return n
+    }
+
+    /** 폴더와 안의 블록까지 삭제 (프리셋에서 켜 둔 것도 빠짐). */
+    fun deleteFolder(cid: String, charId: String, folderId: String) = update(cid) { g ->
+        val c = character(g, charId) ?: return@update g
+        val gone = c.arr("blocks").filter { it.s("id") == folderId || it.sOrNull("folderId") == folderId }.map { it.s("id") }.toSet()
+        g.mapList("characters") { l -> val i = l.indexOfFirst { it.s("id") == charId }; if (i >= 0) l[i] = l[i].with("blocks" to JsonArray(l[i].arr("blocks").filter { it.s("id") !in gone })) }
+            .mapList("presets") { l ->
+                for (i in l.indices) l[i] = l[i].with("chars" to JsonArray(l[i].arr("chars").map { pc ->
+                    if (pc.s("characterId") != charId) pc else pc.with("blockIds" to JsonArray(blockIds(pc).filter { it !in gone }.map { JsonPrimitive(it) }))
+                }))
+            }
     }
 
     fun blockIds(pc: JsonObject?): Set<String> = (pc?.get("blockIds") as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.content }?.toSet() ?: emptySet()

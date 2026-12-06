@@ -19,6 +19,11 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -196,6 +201,7 @@ fun TemplateTab(cid: String, openPreset: (String) -> Unit, openRoute: (String) -
             Box {
                 IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreVert, "더보기") }
                 DropdownMenu(menu, { menu = false }) {
+                    DropdownMenuItem(text = { Text("일괄편집") }, enabled = presets.isNotEmpty(), onClick = { menu = false; openRoute("genbatchedit/$cid") })
                     DropdownMenuItem(text = { Text("일괄 생성") }, enabled = !running && presets.isNotEmpty(), onClick = { menu = false; batchIds = presets.map { it.s("id") } })
                     DropdownMenuItem(text = { Text("이미지 선별") }, enabled = anyImages, onClick = { menu = false; openRoute("genpick/$cid") })
                     DropdownMenuItem(text = { Text("이미지 압축") }, enabled = anyImages && GenRun.compressing[cid] == null, onClick = { menu = false; compressOpen = true })
@@ -356,7 +362,7 @@ private fun CompressDialog(cid: String, onDismiss: () -> Unit) {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun TemplateManagerScreen(cid: String, onBack: () -> Unit) {
+fun TemplateManagerScreen(cid: String, onBack: () -> Unit, openRoute: (String) -> Unit = {}) {
     val ctx = LocalContext.current
     LaunchedEffect(cid) { TemplateLibrary.syncFrom(cid) }
     val g = remember(cid, ImageGenStore.version) { ImageGenStore.load(cid) }
@@ -374,21 +380,17 @@ fun TemplateManagerScreen(cid: String, onBack: () -> Unit) {
             Templates.importTemplate(g, o.o("data")) == null -> msg = "가져올 수 없는 데이터입니다."
             else -> {
                 val name = o.o("data").s("name").ifBlank { "가져온 템플릿" }
-                TemplateLibrary.add(name, o.o("data")!!)
+                TemplateLibrary.addOwned(cid, name, o.o("data")!!)
                 msg = "'$name'을(를) 목록에 추가했습니다. 탭해서 선택하세요."
             }
         }
     }
 
     Page("프리셋 템플릿", CharacterStore.items.firstOrNull { it.id == cid }?.name, onBack) {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            LineButton("새 템플릿", onClick = { TemplateLibrary.add("이미지 템플릿 ${TemplateLibrary.items.size + 1}", Templates.exportTemplate(ImageGenStore.blankState())) }, icon = Icons.Outlined.Add)
-            LineButton("업로드", onClick = pick, icon = Icons.Outlined.FileUpload)
-        }
-        Hint("탭하면 이 프로젝트에 적용돼요. ★는 새 프로젝트가 처음 쓰는 템플릿이에요.")
-        if (msg.isNotEmpty()) Hint(msg)
+        LineButton("저장된 프리셋 관리", onClick = { openRoute("basetemplates") }, icon = Icons.Outlined.Settings)
+        if (msg.isNotEmpty()) Text(msg, style = MaterialTheme.typography.bodySmall, color = Sgu.Sub, modifier = Modifier.padding(top = 6.dp))
         Spacer(Modifier.height(8.dp))
-        TemplateLibrary.items.forEach { t ->
+        TemplateLibrary.visible(cid, g).forEach { t ->
             val id = t.s("id"); val isCur = currentId == id
             var menu by remember(id) { mutableStateOf(false) }
             Row(
@@ -400,11 +402,8 @@ fun TemplateManagerScreen(cid: String, onBack: () -> Unit) {
             ) {
                 Column(Modifier.weight(1f)) {
                     Text(t.s("name"), style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text((if (isCur) "사용 중 · " else "") + "프리셋 ${t.o("data").arr("presets").size}개",
+                    Text((if (isCur) "사용 중 · " else "") + (if (t.b("base")) "기본 · " else "") + "프리셋 ${t.o("data").arr("presets").size}개",
                         style = MaterialTheme.typography.bodySmall, color = if (isCur) Sgu.Ink else Sgu.Sub)
-                }
-                IconButton(onClick = { TemplateLibrary.toggleFavorite(id) }) {
-                    Icon(if (t.b("favorite")) Icons.Filled.Star else Icons.Outlined.StarBorder, "기본 템플릿", tint = if (t.b("favorite")) Sgu.Accent else Sgu.Sub)
                 }
                 Box {
                     IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreVert, "더보기", tint = Sgu.Sub) }
@@ -422,13 +421,16 @@ fun TemplateManagerScreen(cid: String, onBack: () -> Unit) {
                             val data = (t.o("data") ?: JsonObject(emptyMap())).with("name" to JsonPrimitive(t.s("name")))
                             saveJson(fileName(t.s("name"))) { it.write(sguFile(Templates.KIND, data)) }
                         })
-                        if (id != "default") DropdownMenuItem(text = { Text("삭제", color = Sgu.Danger) }, onClick = { menu = false; removing = t })
+                        if (id != "default" && !t.b("base")) DropdownMenuItem(text = { Text("삭제", color = Sgu.Danger) }, onClick = { menu = false; removing = t })
                     }
                 }
             }
         }
         Spacer(Modifier.height(8.dp))
-        Hint("⋮ 메뉴: 캐릭터 가져오기 · 이름 바꾸기 · 내보내기 · 삭제. 내보낸 파일엔 프리셋과 캐릭터 블록 구성이 들어가요(생성 이미지 제외, 태그는 '템플릿에 보존'한 블록만).")
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            LineButton("새 템플릿", onClick = { TemplateLibrary.addOwned(cid, "이미지 템플릿 ${TemplateLibrary.visible(cid, g).size + 1}", Templates.exportTemplate(ImageGenStore.blankState())) }, icon = Icons.Outlined.Add)
+            LineButton("업로드", onClick = pick, icon = Icons.Outlined.FileUpload)
+        }
     }
 
     renaming?.let { t ->
@@ -799,4 +801,95 @@ fun StyleLibrarySection(cid: String) {
         LineButton("가져오기 (JSON)", onClick = pick)
     }
     if (msg.isNotEmpty()) Hint(msg)
+}
+
+
+// =====================================================================================
+// 저장된 프리셋 관리: 모든 캐릭터에 보이는 기본 템플릿 (배치·프리셋만 공유, 태그는 캐릭터마다)
+// =====================================================================================
+
+@Composable
+fun BaseTemplatesScreen(onBack: () -> Unit) {
+    var tick by remember { mutableStateOf(0) }
+    var removing by remember { mutableStateOf<JsonObject?>(null) }
+    val list = remember(tick) { TemplateLibrary.load(); TemplateLibrary.items.toList() }
+    val firstId = remember(tick) { TemplateLibrary.favorite()?.s("id") }
+    Page("저장된 프리셋", null, onBack) {
+        Text("켠 템플릿은 모든 캐릭터 목록에 보여요. 블록 배치와 프리셋은 함께 바뀌고, 태그는 캐릭터마다 따로예요.",
+            style = MaterialTheme.typography.bodySmall, color = Sgu.Sub)
+        Spacer(Modifier.height(8.dp))
+        list.forEach { t ->
+            val id = t.s("id"); val on = t.b("base")
+            var menu by remember(id) { mutableStateOf(false) }
+            Row(
+                Modifier.fillMaxWidth().padding(vertical = 4.dp).clip(RoundedCornerShape(20.dp)).background(Sgu.Card)
+                    .border(1.dp, Sgu.Line, RoundedCornerShape(20.dp)).padding(start = 14.dp, end = 2.dp, top = 6.dp, bottom = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(t.s("name"), style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text((if (firstId == id) "새 캐릭터 기본 · " else "") + "프리셋 ${t.o("data").arr("presets").size}개",
+                        style = MaterialTheme.typography.bodySmall, color = if (firstId == id) Sgu.Ink else Sgu.Sub)
+                }
+                Switch(checked = on, onCheckedChange = { TemplateLibrary.setBase(id, it); tick++ },
+                    colors = SwitchDefaults.colors(checkedTrackColor = Sgu.Ink, checkedThumbColor = Sgu.Bg))
+                Box {
+                    IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreVert, "더보기", tint = Sgu.Sub) }
+                    DropdownMenu(menu, { menu = false }, containerColor = Sgu.Card) {
+                        if (firstId != id) DropdownMenuItem(text = { Text("새 캐릭터 기본으로") }, onClick = { menu = false; TemplateLibrary.setBase(id, true); TemplateLibrary.setFirst(id); tick++ })
+                        if (id != TemplateLibrary.EMPTY_ID) DropdownMenuItem(text = { Text("삭제", color = Sgu.Danger) }, onClick = { menu = false; removing = t })
+                    }
+                }
+            }
+        }
+    }
+    removing?.let { t ->
+        AlertDialog(
+            onDismissRequest = { removing = null }, title = { Text("'${t.s("name")}' 삭제") },
+            text = { Text("목록에서 지워요. 이미 쓰고 있는 캐릭터의 프리셋은 그대로 남아요.") },
+            confirmButton = { TextButton(onClick = { TemplateLibrary.remove(t.s("id")); removing = null; tick++ }) { Text("삭제", color = Sgu.Danger) } },
+            dismissButton = { TextButton(onClick = { removing = null }) { Text("취소", color = Sgu.Ink) } },
+            containerColor = Sgu.Bg,
+        )
+    }
+}
+
+// =====================================================================================
+// 일괄편집 (지금은 화면과 버튼만: 프리셋 고르기 + 역할변경 자리)
+// =====================================================================================
+
+@Composable
+fun BatchEditScreen(cid: String, onBack: () -> Unit) {
+    val ctx = LocalContext.current
+    val g = remember(cid, ImageGenStore.version) { ImageGenStore.load(cid) }
+    val presets = g.arr("presets")
+    val checked = remember(cid) { mutableStateListOf<String>() }
+    Page("일괄편집", g.s("templateName").ifBlank { Templates.DEFAULT_NAME }, onBack) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            LineButton("전체 선택", onClick = { checked.clear(); checked.addAll(presets.map { it.s("id") }) })
+            LineButton("전체 해제", onClick = { checked.clear() })
+            Spacer(Modifier.weight(1f))
+            Text("${checked.size}개 선택", style = MaterialTheme.typography.bodySmall, color = Sgu.Sub)
+        }
+        Spacer(Modifier.height(8.dp))
+        presets.forEach { p ->
+            val id = p.s("id"); val on = id in checked
+            Row(
+                Modifier.fillMaxWidth().padding(vertical = 3.dp).clip(RoundedCornerShape(16.dp)).background(Sgu.Card)
+                    .border(if (on) 2.dp else 1.dp, if (on) Sgu.Ink else Sgu.Line, RoundedCornerShape(16.dp))
+                    .clickable { if (on) checked.remove(id) else checked.add(id) }.padding(horizontal = 6.dp, vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Checkbox(checked = on, onCheckedChange = { if (it) checked.add(id) else checked.remove(id) },
+                    colors = CheckboxDefaults.colors(checkedColor = Sgu.Ink, checkmarkColor = Sgu.Bg))
+                Text(p.s("name"), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(p.arr("chars").mapNotNull { ImageGenStore.character(g, it.s("characterId"))?.s("name") }.joinToString(", "),
+                    style = MaterialTheme.typography.bodySmall, color = Sgu.Sub, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 160.dp).padding(end = 8.dp))
+            }
+        }
+        Spacer(Modifier.height(12.dp))
+        LineButton("역할변경", onClick = {
+            android.widget.Toast.makeText(ctx, "아직 준비 중이에요", android.widget.Toast.LENGTH_SHORT).show()
+        })
+    }
 }

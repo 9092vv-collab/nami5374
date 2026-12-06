@@ -124,7 +124,9 @@ fun SguApp() {
             val id = e.arguments?.getString("id") ?: ""
             LoreScreen(id, e.arguments?.getString("i")?.toIntOrNull() ?: -1, e.arguments?.getString("new") == "1", openField = { key -> openField(id, key) }, onBack = back)
         }
-        composable("gentemplates/{id}") { e -> TemplateManagerScreen(e.arguments?.getString("id") ?: "", onBack = back) }
+        composable("gentemplates/{id}") { e -> TemplateManagerScreen(e.arguments?.getString("id") ?: "", onBack = back, openRoute = { nav.navigate(it) }) }
+        composable("basetemplates") { BaseTemplatesScreen(onBack = back) }
+        composable("genbatchedit/{id}") { e -> BatchEditScreen(e.arguments?.getString("id") ?: "", onBack = back) }
         composable("genpick/{id}") { e ->
             val id = e.arguments?.getString("id") ?: ""
             ImagePickerScreen(id, openPreset = { pid -> nav.navigate("genpreset/${Uri.encode(id)}/${Uri.encode(pid)}") }, onBack = back)

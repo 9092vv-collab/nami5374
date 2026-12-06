@@ -310,6 +310,7 @@ open class JsonLibrary(private val fileName: String, private val idPrefix: Strin
         items.clear(); items.addAll(fixUp(out)); save()
     }
 
+    protected fun patchItem(id: String, f: (JsonObject) -> JsonObject) = edit(id, f)
     private fun edit(id: String, f: (JsonObject) -> JsonObject) {
         load()
         val i = items.indexOfFirst { it.s("id") == id }
@@ -330,7 +331,10 @@ object TemplateLibrary : JsonLibrary("image-templates.json", "lib") {
     private val BUILTIN_IDS get() = Templates.SGU_BUILTINS.map { it.first }.toSet()
     override fun fixUp(list: List<JsonObject>): List<JsonObject> {
         // 내장(SGU 원작 4종)은 늘 앱에 든 최신 데이터로; 예전 이름("기본 템플릿", "에셋 프리셋 63종")은 원작 이름으로
-        val l = list.map {
+        val l = list.map { raw ->
+            // 내장(빈 기본 + SGU 4종)은 처음부터 '저장된 프리셋(기본)'
+            val it = if ((raw.s("id") == EMPTY_ID || raw.s("id") in BUILTIN_IDS) && raw["base"] == null) raw.with("base" to JsonPrimitive(true)) else raw
+            if (it.b("edited")) return@map it   // 사용자가 고친 기본 템플릿은 앱 데이터로 덮지 않음
             if (it.s("id") == EMPTY_ID) return@map it.with("data" to emptyData.with("name" to JsonPrimitive(it.s("name"))))   // 기본 템플릿도 늘 최신 구성으로
             val d = Templates.builtin(it.s("id")) ?: return@map it
             val name = if (it.s("name") == Templates.DEFAULT_LABEL || it.s("name") == FULL_LABEL) d.s("name") else it.s("name")
@@ -341,9 +345,66 @@ object TemplateLibrary : JsonLibrary("image-templates.json", "lib") {
         return missing.filter { it.s("id") == EMPTY_ID } + l + missing.filter { it.s("id") != EMPTY_ID }
     }
 
-    /** ★ 템플릿, 없으면 빈 기본 템플릿 (예전엔 내장 63종). */
+    // ---------- 저장된 프리셋(기본) · 캐릭터별 목록 · 배치 연동 ----------
+
+    fun isBase(id: String?): Boolean { load(); return items.any { it.s("id") == id && it.b("base") } }
+    fun setBase(id: String, on: Boolean) { load(); patchItem(id) { if (on) it.with("base" to JsonPrimitive(true)) else it.with("base" to JsonPrimitive(false)) } }
+    /** 새 캐릭터가 처음 쓰는 템플릿 (저장된 프리셋 관리에서 고름). */
+    fun setFirst(id: String) { load(); if (favorite()?.s("id") != id) toggleFavorite(id) }
+
+    /** 이 캐릭터 목록에 보일 템플릿: 기본 + 이 캐릭터가 만든 것 + 지금/보관 중인 것. */
+    fun visible(cid: String, g: JsonObject): List<JsonObject> {
+        load()
+        val mine = (listOf(g.sOrNull("templateId") ?: "current") + Templates.stored(g).map { it.id }).toSet()
+        return items.filter { it.b("base") || it.s("owner") == cid || it.s("id") in mine }
+    }
+
+    /** 이 캐릭터에서 만든 템플릿 (다른 캐릭터 목록엔 안 보임). */
+    fun addOwned(cid: String, name: String, data: JsonObject): String { val id = add(name, data); patchItem(id) { it.with("owner" to JsonPrimitive(cid)) }; return id }
+
+    private fun rev(it: JsonObject?) = it?.d("rev")?.toLong() ?: 0L
+
+    /** 기본 템플릿의 배치·프리셋이 다른 캐릭터에서 바뀌었으면 이 캐릭터에도 반영 (태그·생성 이미지·추가 블록은 유지). */
+    fun refreshBase(g: JsonObject): JsonObject {
+        val id = g.sOrNull("templateId") ?: return g
+        load()
+        val lib = items.firstOrNull { it.s("id") == id && it.b("base") } ?: return g
+        val r = rev(lib); val seen = g.o("templateRevs")?.d(id)?.toLong() ?: 0L
+        if (r <= seen) return g
+        val fresh = Templates.importTemplate(g, lib.o("data")) ?: return g
+        val own = g.arr("characters")
+        val folders = own.flatMap { c -> c.arr("blocks").filter { it.s("type") == "folder" }.map { it.s("id") } }.toSet()
+        var merged = Templates.importCharacters(fresh, own, true, own.indices.toList(), folders)
+        // 생성 이미지는 이름이 같은 프리셋으로 옮김
+        val oldByName = g.arr("presets").associateBy { it.s("name") }
+        merged = merged.with("presets" to JsonArray(merged.arr("presets").map { p -> oldByName[p.s("name")]?.let { o -> p.with("images" to (o["images"] ?: JsonArray(emptyList()))) } ?: p }))
+        return merged.with("templateRevs" to JsonObject(g.o("templateRevs").orEmptyObj() + (id to JsonPrimitive(r))))
+    }
+
+    private val pushScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Main)
+    private val pushJobs = mutableMapOf<String, kotlinx.coroutines.Job>()
+
+    /** 기본 템플릿을 쓰는 캐릭터가 저장되면 (잠깐 기다렸다가) 배치·프리셋을 기본 템플릿에 올림. */
+    fun onProjectSaved(cid: String, g: JsonObject) {
+        val id = g.sOrNull("templateId") ?: return
+        if (!isBase(id)) return
+        pushJobs[cid]?.cancel()
+        pushJobs[cid] = pushScope.launch {
+            kotlinx.coroutines.delay(1500)
+            val cur = ImageGenStore.load(cid)
+            if (cur.sOrNull("templateId") != id) return@launch
+            val lib = items.firstOrNull { it.s("id") == id } ?: return@launch
+            val data = Templates.exportTemplate(cur).with("name" to JsonPrimitive(lib.s("name")))
+            if (data == lib.o("data")) return@launch
+            val r = System.currentTimeMillis()
+            patchItem(id) { it.with("data" to data, "rev" to JsonPrimitive(r), "edited" to JsonPrimitive(true)) }
+            ImageGenStore.update(cid) { it.with("templateRevs" to JsonObject(it.o("templateRevs").orEmptyObj() + (id to JsonPrimitive(r)))) }
+        }
+    }
+
+    /** 새 캐릭터: '처음 쓰는 템플릿', 없으면 첫 기본 템플릿, 없으면 빈 기본 템플릿. */
     fun newProjectState(base: JsonObject): JsonObject {
-        favorite()?.let { f -> Templates.importTemplate(base, f.o("data"))?.let { return it.with("templateName" to JsonPrimitive(f.s("name")), "templateId" to JsonPrimitive(f.s("id"))) } }
+        (favorite() ?: items.firstOrNull { it.b("base") && it.s("id") != EMPTY_ID })?.let { f -> Templates.importTemplate(base, f.o("data"))?.let { return it.with("templateName" to JsonPrimitive(f.s("name")), "templateId" to JsonPrimitive(f.s("id"))) } }
         return (Templates.importTemplate(base, emptyData) ?: base).with("templateName" to JsonPrimitive(EMPTY_LABEL), "templateId" to JsonPrimitive(EMPTY_ID))
     }
 
@@ -355,6 +416,7 @@ object TemplateLibrary : JsonLibrary("image-templates.json", "lib") {
             if (items.any { it.s("id") == t.id }) return@forEach
             val id = if (!isCurrent || (t.id != "current" && g.sOrNull("templateId") != null)) t.id else newLibId("tpl")
             add(t.name, Templates.exportTemplate(Templates.asState(g, t)), id)
+            patchItem(id) { it.with("owner" to JsonPrimitive(cid)) }   // 이 캐릭터 것 (다른 캐릭터 목록엔 안 보임)
             if (isCurrent && id != t.id) ImageGenStore.update(cid) { it.with("templateId" to JsonPrimitive(id)) }
         }
     }
