@@ -1042,7 +1042,7 @@ private fun SavedCharactersDialog(cid: String, onDismiss: () -> Unit) {
                     val gb = d.arr("blocks").firstOrNull { ImageGenStore.isGenderBlock(it) }
                     Row(Modifier.fillMaxWidth().padding(bottom = 8.dp).clip(RoundedCornerShape(16.dp)).border(1.dp, Sgu.Line, RoundedCornerShape(16.dp))
                         .clickable {
-                            val name = ImageGenStore.importCharacter(cid, d, "저장된 캐릭터")
+                            val name = ImageGenStore.importCharacter(cid, d ?: JsonObject(emptyMap()), "저장된 캐릭터")
                             android.widget.Toast.makeText(ctx, "'$name'을(를) 추가했어요", android.widget.Toast.LENGTH_SHORT).show()
                             onDismiss()
                         }.padding(start = 14.dp, end = 4.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
