@@ -403,12 +403,17 @@ private fun GenCharacterTab(cid: String, openField: (String) -> Unit) {
         item(key = "head") {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(c.s("name"), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                val pad = PaddingValues(horizontal = 8.dp)
-                TextButton(onClick = { rename = true }, contentPadding = pad) { Text("이름", color = Sgu.Ink) }
-                TextButton(onClick = { overwriting = charId }, contentPadding = pad) { Text("덮어쓰기", color = Sgu.Ink) }
-                TextButton(onClick = { ImageGenStore.duplicateCharacter(cid, charId) }, contentPadding = pad) { Text("복사", color = Sgu.Ink) }
-                TextButton(onClick = { saving = true }, contentPadding = pad) { Text("저장", color = Sgu.Ink) }
-                TextButton(onClick = { confirmDelete = true }, contentPadding = pad) { Text("삭제", color = Sgu.Danger) }
+                var charMenu by remember { mutableStateOf(false) }
+                Box {
+                    IconButton(onClick = { charMenu = true }) { Icon(Icons.Outlined.MoreVert, "캐릭터 메뉴") }
+                    DropdownMenu(charMenu, { charMenu = false }) {
+                        DropdownMenuItem(text = { Text("이름 바꾸기") }, onClick = { charMenu = false; rename = true })
+                        DropdownMenuItem(text = { Text("덮어쓰기") }, onClick = { charMenu = false; overwriting = charId })
+                        DropdownMenuItem(text = { Text("복사") }, onClick = { charMenu = false; ImageGenStore.duplicateCharacter(cid, charId) })
+                        DropdownMenuItem(text = { Text("저장") }, onClick = { charMenu = false; saving = true })
+                        DropdownMenuItem(text = { Text("삭제", color = Sgu.Danger) }, onClick = { charMenu = false; confirmDelete = true })
+                    }
+                }
             }
             if (saving) {
                 var nm by remember(charId) { mutableStateOf(c.s("name")) }
