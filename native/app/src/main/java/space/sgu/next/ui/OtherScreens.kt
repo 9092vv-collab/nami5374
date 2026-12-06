@@ -120,10 +120,12 @@ fun SettingsScreen(open: (String) -> Unit) {
                 GroupRow(3, 4, "내장 프롬프트", subtitle = "앱에 들어 있는 서브 판단 · 요약 · 출력 형식 문구" + if (n > 0) " · ${n}개 수정됨" else "", icon = Icons.Outlined.Description, onClick = { open("builtinprompts") })
             }
             item { SectionLabel("프로젝트 · 저장") }
-            item { GroupRow(0, 3, "제작자 이름", subtitle = SettingsStore.root.s("creatorName").trim().ifEmpty { "비워 두면 새 프로젝트의 제작자도 비어 있습니다" }, icon = Icons.Outlined.Badge, onClick = { editingCreator = true }) }
-            item { GroupRow(1, 3, "되돌리기 버튼을 프로젝트명 아래에 표시", subtitle = "켜면 채팅 입력창 옆 대신 상단 프로젝트명 아래로 이동합니다.",
+            item { GroupRow(0, 4, "설명 글 표시", subtitle = "화면 곳곳의 회색 안내 글을 보여 줘요.",
+                trailing = { SguSwitch(SettingsStore.root.b("showHints")) { v -> SettingsStore.update { it["showHints"] = JsonPrimitive(v) } } }) }
+            item { GroupRow(1, 4, "제작자 이름", subtitle = SettingsStore.root.s("creatorName").trim().ifEmpty { "비워 두면 새 프로젝트의 제작자도 비어 있습니다" }, icon = Icons.Outlined.Badge, onClick = { editingCreator = true }) }
+            item { GroupRow(2, 4, "되돌리기 버튼을 프로젝트명 아래에 표시", subtitle = "켜면 채팅 입력창 옆 대신 상단 프로젝트명 아래로 이동합니다.",
                 trailing = { SguSwitch(SettingsStore.root.b("undoUnderTitle")) { v -> SettingsStore.update { it["undoUnderTitle"] = JsonPrimitive(v) } } }) }
-            item { GroupRow(2, 3, "저장된 캐릭터", subtitle = "${CharacterStore.items.size}개 · 폴더 ${CharacterStore.folders.size}개", icon = Icons.Outlined.Folder) }
+            item { GroupRow(3, 4, "저장된 캐릭터", subtitle = "${CharacterStore.items.size}개 · 폴더 ${CharacterStore.folders.size}개", icon = Icons.Outlined.Folder) }
             if (Platform.desktop && DesktopHooks.setHideKey != null) {
                 item { SectionLabel("PC") }
                 item { GroupRow(0, 1, "숨기기 / 보이기", subtitle = "단축키 ${DesktopHooks.hideKey ?: "Ctrl+Alt+A"} · 어디서든 누르면 창을 작업표시줄까지 숨기고, 다시 누르면 맨 앞으로 불러와요. 숨겨도 백그라운드에서 계속 동작해요.",
@@ -136,7 +138,7 @@ fun SettingsScreen(open: (String) -> Unit) {
             item { GroupRow(3, 4, "RisuAI 프리셋 편집기", subtitle = ".risup 열기 · 고치기 · 저장, 작업실 프리셋으로 가져오기", icon = Icons.Outlined.EditNote, onClick = { open("risupreset") }) }
             item {
                 Text(
-                    "Nami next 0.9.89 · 캐릭터·스크립트·기타·로어북·설정·이미지·작업실·참고 자료·내보내기 작동",
+                    "Nami next 0.9.90 · 캐릭터·스크립트·기타·로어북·설정·이미지·작업실·참고 자료·내보내기 작동",
                     modifier = Modifier.fillMaxWidth().padding(24.dp),
                     style = MaterialTheme.typography.bodySmall, color = Sgu.Sub,
                 )

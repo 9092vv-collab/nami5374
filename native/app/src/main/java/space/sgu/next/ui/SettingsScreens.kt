@@ -97,6 +97,8 @@ fun FieldLabel(text: String) {
 
 @Composable
 fun Hint(text: String) {
+    // 설명 글은 기본으로 숨김 (설정 › 설명 글 표시로 켤 수 있음)
+    if (!space.sgu.next.data.SettingsStore.root.b("showHints")) return
     Text(text, style = MaterialTheme.typography.bodySmall, color = Sgu.Sub, modifier = Modifier.padding(start = 6.dp, top = 4.dp))
 }
 

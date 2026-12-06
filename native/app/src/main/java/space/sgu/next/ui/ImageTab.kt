@@ -434,8 +434,8 @@ private fun GenCharacterTab(cid: String, openField: (String) -> Unit) {
                     containerColor = Sgu.Bg,
                 )
             }
-            Text("블록 (위에서 아래 순서로 NovelAI에 전달됩니다)", style = MaterialTheme.typography.bodySmall, color = Sgu.Sub, modifier = Modifier.padding(start = 4.dp))
-            Text("체크한 블록만 아래 '생성'에 들어가요. 블록을 누르면 내용 편집, 폴더를 누르면 폴더 안으로 들어가요. 길게 누르면 이름·종류·폴더 이동·삭제 메뉴가 열려요. 폴더는 의상이에요: 하나만 체크(입기)할 수 있고, 프리셋의 상반신·하반신 자리에 입은 의상의 상의·하의가 들어가요(이름에 '상'·'하'가 든 블록).",
+            if (space.sgu.next.data.SettingsStore.root.b("showHints")) Text("블록 (위에서 아래 순서로 NovelAI에 전달됩니다)", style = MaterialTheme.typography.bodySmall, color = Sgu.Sub, modifier = Modifier.padding(start = 4.dp))
+            if (space.sgu.next.data.SettingsStore.root.b("showHints")) Text("체크한 블록만 아래 '생성'에 들어가요. 블록을 누르면 내용 편집, 폴더를 누르면 폴더 안으로 들어가요. 길게 누르면 이름·종류·폴더 이동·삭제 메뉴가 열려요. 폴더는 의상이에요: 하나만 체크(입기)할 수 있고, 프리셋의 상반신·하반신 자리에 입은 의상의 상의·하의가 들어가요(이름에 '상'·'하'가 든 블록).",
                 style = MaterialTheme.typography.bodySmall, color = Sgu.Sub, modifier = Modifier.padding(start = 4.dp, bottom = 4.dp))
         }
         val blocks = c.arr("blocks")
