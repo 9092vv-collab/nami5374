@@ -636,11 +636,12 @@ object ImageGenStore {
 
     fun buildBody(job: Job, style: JsonObject?, model: String, seed: Long): JsonObject {
         val medium = model == NaiModels.V5_MEDIUM
-        // V5 Full Medium: 14 steps, Euler Ancestral, no CFG rescale (negatives are sent like on the website).
+        // V5 Full Medium: 14 steps, Euler Ancestral, no CFG rescale, negatives ignored by the server.
         val steps = if (medium) 14 else (style.d("steps") ?: 28.0).toInt()
         val sampler = if (medium) "k_euler_ancestral" else style.s("sampler").ifBlank { "k_euler_ancestral" }
-        val baseNeg = job.baseNegative   // V5M도 네거티브를 받음 (공홈과 같음)
-        val chars = job.chars
+        // V5M은 서버가 uncond_scale 0으로 고정 → 네거티브가 무시됨 (같은 시드 비교로 확인). 그래서 안 보냄.
+        val baseNeg = if (medium) "" else job.baseNegative
+        val chars = job.chars.map { if (medium) it.copy(negative = "") else it }
         val useCoords = chars.any { it.center != null }
         fun center(c: CharJob) = buildJsonObject {
             put("x", JsonPrimitive(c.center?.first ?: 0.5)); put("y", JsonPrimitive(c.center?.second ?: 0.5))
@@ -990,10 +991,14 @@ object ImageGenStore {
     }
 
     /** Copy of an image character (original 1681 "복사"). */
+    /** ★ 고정: 프리셋 템플릿에는 ★ 캐릭터만 들어감 (없으면 전부). */
+    fun isPinned(c: JsonObject?) = c?.b("pin") == true
+    fun togglePin(cid: String, charId: String) = patchCharacter(cid, charId) { if (isPinned(it)) JsonObject(it - "pin") else it.with("pin" to JsonPrimitive(true)) }
+
     fun duplicateCharacter(cid: String, charId: String) = update(cid) { g ->
         val c = character(g, charId) ?: return@update g
         val map = c.arr("blocks").associate { it.s("id") to newId("gb") }
-        val copy = c.with("id" to JsonPrimitive(newId("gc")), "name" to JsonPrimitive(c.s("name") + " 복사"), "blocks" to JsonArray(c.arr("blocks").map { b ->
+        val copy = JsonObject(c - "pin").with("id" to JsonPrimitive(newId("gc")), "name" to JsonPrimitive(c.s("name") + " 복사"), "blocks" to JsonArray(c.arr("blocks").map { b ->
             val nb = b.with("id" to JsonPrimitive(map[b.s("id")]!!))
             b.sOrNull("folderId")?.let { f -> map[f]?.let { nb.with("folderId" to JsonPrimitive(it)) } } ?: nb
         }))

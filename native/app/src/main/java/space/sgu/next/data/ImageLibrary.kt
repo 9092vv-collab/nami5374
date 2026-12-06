@@ -45,7 +45,8 @@ object Templates {
     }
 
     fun exportTemplate(g: JsonObject): JsonObject {
-        val chars = g.arr("characters")
+        // ★ 고정한 캐릭터만 템플릿 형식으로 (★가 없으면 전부)
+        val chars = g.arr("characters").let { all -> all.filter { ImageGenStore.isPinned(it) }.ifEmpty { all } }
         val cMap = chars.mapIndexed { i, c -> c.s("id") to "c${i + 1}" }.toMap()
         val bMap = mutableMapOf<String, String>()
         chars.forEachIndexed { i, c -> onlyBaseOutfit(c.arr("blocks")).forEachIndexed { j, b -> bMap[b.s("id")] = "c${i + 1}b${j + 1}" } }
@@ -372,7 +373,8 @@ object TemplateLibrary : JsonLibrary("image-templates.json", "lib") {
         val r = rev(lib); val seen = g.o("templateRevs")?.d(id)?.toLong() ?: 0L
         if (r <= seen) return g
         val fresh = Templates.importTemplate(g, lib.o("data")) ?: return g
-        val own = g.arr("characters")
+        // ★ 캐릭터가 템플릿 자리와 순서대로 맞도록 앞에 (★ 아닌 작업용 복사본은 뒤에 그대로 남음)
+        val own = g.arr("characters").let { all -> all.filter { ImageGenStore.isPinned(it) }.ifEmpty { all }.let { p -> p + all.filter { it !in p } } }
         val folders = own.flatMap { c -> c.arr("blocks").filter { it.s("type") == "folder" }.map { it.s("id") } }.toSet()
         var merged = Templates.importCharacters(fresh, own, true, own.indices.toList(), folders)
         // 생성 이미지는 이름이 같은 프리셋으로 옮김

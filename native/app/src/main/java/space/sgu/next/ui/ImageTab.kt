@@ -11,6 +11,7 @@ import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
 
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.material.icons.outlined.AddPhotoAlternate
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -397,7 +398,7 @@ private fun GenCharacterTab(cid: String, openField: (String) -> Unit) {
         item(key = "chars") {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.weight(1f)) {
-                    PillTabs(chars.map { it.s("name").ifBlank { "(이름 없음)" } }, chars.indexOfFirst { it.s("id") == selId }.coerceAtLeast(0),
+                    PillTabs(chars.map { (if (ImageGenStore.isPinned(it)) "★ " else "") + it.s("name").ifBlank { "(이름 없음)" } }, chars.indexOfFirst { it.s("id") == selId }.coerceAtLeast(0),
                         { i -> ImageGenStore.update(cid) { it.with("selectedCharacterId" to JsonPrimitive(chars[i].s("id"))) } },
                         contentPadding = PaddingValues(0.dp))
                 }
@@ -424,6 +425,10 @@ private fun GenCharacterTab(cid: String, openField: (String) -> Unit) {
         item(key = "head") {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(c.s("name"), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                val pinned = ImageGenStore.isPinned(c)
+                IconButton(onClick = { ImageGenStore.togglePin(cid, charId) }) {
+                    Icon(if (pinned) Icons.Filled.Star else Icons.Outlined.StarBorder, if (pinned) "템플릿 고정 해제" else "템플릿에 고정", tint = if (pinned) Sgu.Accent else Sgu.Sub)
+                }
                 var charMenu by remember { mutableStateOf(false) }
                 Box {
                     IconButton(onClick = { charMenu = true }) { Icon(Icons.Outlined.MoreVert, "캐릭터 메뉴") }
