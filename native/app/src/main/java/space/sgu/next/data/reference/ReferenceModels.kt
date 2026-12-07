@@ -40,8 +40,17 @@ data class ReferenceItem(
     val createdAt: Long,
 )
 
+data class DuplicateSummary(
+    val duplicateFolderCount: Int = 0,
+    val duplicateItemCount: Int = 0,
+) {
+    val total: Int get() = duplicateFolderCount + duplicateItemCount
+    val hasDuplicates: Boolean get() = total > 0
+}
+
 data class ReferenceLibraryState(
     val loading: Boolean = true,
     val items: List<ReferenceItem> = emptyList(),
     val folders: List<ReferenceFolder> = emptyList(),
+    val duplicates: DuplicateSummary = DuplicateSummary(),
 )

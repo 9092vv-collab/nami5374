@@ -1,11 +1,14 @@
 package space.sgu.next
 
+import android.content.Intent
 import android.graphics.Color
+import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import space.sgu.next.core.platform.PlatformBridge
 import space.sgu.next.ui.main.MainShell
 import space.sgu.next.ui.theme.NamiTheme
 
@@ -14,6 +17,13 @@ class MainActivity : ComponentActivity() {
         val bars = SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
         enableEdgeToEdge(statusBarStyle = bars, navigationBarStyle = bars)
         super.onCreate(savedInstanceState)
+
+        PlatformBridge.openBrowser = { url ->
+            runCatching {
+                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                true
+            }.getOrDefault(false)
+        }
 
         val container = (application as NamiApplication).container
         setContent {

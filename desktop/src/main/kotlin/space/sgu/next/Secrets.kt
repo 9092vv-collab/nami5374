@@ -81,7 +81,12 @@ class SecretVault(
 
     suspend fun count(): Int {
         loadIfNeeded()
-        return mutex.withLock { encrypted.size }
+        return mutex.withLock { encrypted.keys.count { !it.startsWith(INTERNAL_PREFIX) } }
+    }
+
+    suspend fun allIds(): Set<String> {
+        loadIfNeeded()
+        return mutex.withLock { encrypted.keys.toSet() }
     }
 
     private fun readExistingKey(): SecretKeySpec = SecretKeySpec(keyFile.readBytes(), "AES")
@@ -98,6 +103,7 @@ class SecretVault(
     private fun decodeB64(text: String): ByteArray = Base64.getDecoder().decode(text)
 
     companion object {
+        const val INTERNAL_PREFIX = "_nami_internal_"
         private const val TRANSFORMATION = "AES/GCM/NoPadding"
         private const val GCM_TAG_BITS = 128
     }

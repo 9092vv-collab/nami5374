@@ -6,6 +6,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Cloud
+import androidx.compose.material.icons.outlined.CloudDone
 import androidx.compose.material.icons.outlined.CollectionsBookmark
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Key
@@ -27,6 +29,7 @@ import androidx.compose.ui.unit.dp
 import space.sgu.next.BuildConfig
 import space.sgu.next.core.storage.SecretVault
 import space.sgu.next.data.character.CharacterRepository
+import space.sgu.next.data.drive.GoogleDriveService
 import space.sgu.next.data.reference.ReferenceRepository
 import space.sgu.next.data.settings.SettingsRepository
 import space.sgu.next.ui.components.GroupedCardRow
@@ -43,11 +46,14 @@ fun SettingsTab(
     referenceRepository: ReferenceRepository,
     settingsRepository: SettingsRepository,
     secretVault: SecretVault,
+    googleDriveService: GoogleDriveService,
+    onOpenDriveBackup: () -> Unit,
 ) {
     val characters by characterRepository.state.collectAsState()
     val references by referenceRepository.state.collectAsState()
     val settings by settingsRepository.summary.collectAsState()
-    val secretCount by produceState<Int?>(initialValue = null, key1 = secretVault) {
+    val driveState by googleDriveService.state.collectAsState()
+    val secretCount by produceState<Int?>(initialValue = null, key1 = secretVault, key2 = settings) {
         value = secretVault.count()
     }
 
@@ -69,6 +75,23 @@ fun SettingsTab(
                 .padding(top = pad.calculateTopPadding()),
             contentPadding = PaddingValues(bottom = 40.dp),
         ) {
+            item(key = "sec_backup") { SectionHeader("백업 · 연동") }
+            item(key = "row_drive") {
+                val subtitle = if (driveState.connected) {
+                    "${driveState.accountEmail.ifBlank { "연결됨" }} · 폴더 '${driveState.folderName}'"
+                } else {
+                    "구글 드라이브 연동 · 백업 덮어쓰기 · 불러오기"
+                }
+                GroupedCardRow(
+                    index = 0,
+                    total = 1,
+                    title = "구글 드라이브 · 백업 · 복원",
+                    subtitle = subtitle,
+                    icon = if (driveState.connected) Icons.Outlined.CloudDone else Icons.Outlined.Cloud,
+                    onClick = onOpenDriveBackup,
+                )
+            }
+
             item(key = "sec_data") { SectionHeader("저장된 데이터 현황") }
             item(key = "row_chars") {
                 GroupedCardRow(

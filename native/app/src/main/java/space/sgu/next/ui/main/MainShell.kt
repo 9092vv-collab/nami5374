@@ -28,6 +28,7 @@ import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -36,6 +37,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import space.sgu.next.AppContainer
 import space.sgu.next.ui.characters.CharactersTab
 import space.sgu.next.ui.references.ReferencesTab
+import space.sgu.next.ui.settings.DriveBackupScreen
 import space.sgu.next.ui.settings.SettingsTab
 import space.sgu.next.ui.theme.NamiColors
 
@@ -49,10 +51,28 @@ enum class MainTab(
     Settings("설정", Icons.Outlined.Settings, Icons.Filled.Settings),
 }
 
+private enum class SubScreen {
+    DriveBackup,
+}
+
 @Composable
 fun MainShell(container: AppContainer) {
     val tabs = MainTab.entries
     var selectedIndex by rememberSaveable { mutableIntStateOf(0) }
+    var activeSubScreen by rememberSaveable { mutableStateOf<SubScreen?>(null) }
+
+    when (activeSubScreen) {
+        SubScreen.DriveBackup -> {
+            DriveBackupScreen(
+                driveService = container.googleDriveService,
+                backupRepository = container.backupRepository,
+                onBack = { activeSubScreen = null },
+            )
+            return
+        }
+        null -> Unit
+    }
+
     val selectedTab = tabs[selectedIndex.coerceIn(0, tabs.lastIndex)]
     val isWide = LocalConfiguration.current.screenWidthDp >= 600
 
@@ -71,6 +91,8 @@ fun MainShell(container: AppContainer) {
                 referenceRepository = container.referenceRepository,
                 settingsRepository = container.settingsRepository,
                 secretVault = container.secretVault,
+                googleDriveService = container.googleDriveService,
+                onOpenDriveBackup = { activeSubScreen = SubScreen.DriveBackup },
             )
         }
     }

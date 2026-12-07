@@ -85,7 +85,12 @@ class SecretVault(
 
     suspend fun count(): Int {
         loadIfNeeded()
-        return mutex.withLock { encrypted.size }
+        return mutex.withLock { encrypted.keys.count { !it.startsWith(INTERNAL_PREFIX) } }
+    }
+
+    suspend fun allIds(): Set<String> {
+        loadIfNeeded()
+        return mutex.withLock { encrypted.keys.toSet() }
     }
 
     private fun getOrCreateKey(): SecretKey {
@@ -106,6 +111,7 @@ class SecretVault(
 
     companion object {
         const val KEY_ALIAS = "sgu_next_secrets"
+        const val INTERNAL_PREFIX = "_nami_internal_"
         private const val ANDROID_KEYSTORE = "AndroidKeyStore"
         private const val TRANSFORMATION = "AES/GCM/NoPadding"
         private const val GCM_TAG_BITS = 128

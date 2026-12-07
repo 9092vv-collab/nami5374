@@ -4,7 +4,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
@@ -21,55 +25,172 @@ import java.io.File
  * - files/references/folders.json
  *
  * Strictly read-only during refresh: never auto-seeds or overwrites user files.
+ * Temporary workshop session attachments (`sessionOf != null`) are excluded from the visible list.
  */
 class ReferenceRepository(
-    private val rootDir: File,
+    val rootDir: File,
 ) {
+    private val mutex = Mutex()
     private val _state = MutableStateFlow(ReferenceLibraryState(loading = true))
     val state: StateFlow<ReferenceLibraryState> = _state.asStateFlow()
 
     suspend fun refresh() {
-        val loaded = withContext(Dispatchers.IO) {
-            if (!rootDir.exists() || !rootDir.isDirectory) {
-                return@withContext ReferenceLibraryState(loading = false)
+        val loaded = mutex.withLock {
+            withContext(Dispatchers.IO) {
+                if (!rootDir.exists() || !rootDir.isDirectory) {
+                    return@withContext ReferenceLibraryState(loading = false)
+                }
+                val rawFolders = readRawObjects("folders.json")
+                val rawItems = readRawObjects("index.json")
+
+                val folders = parseFolders(rawFolders)
+                val visibleItems = parseVisibleItems(rawItems)
+                val duplicates = detectDuplicates(folders, visibleItems)
+
+                ReferenceLibraryState(
+                    loading = false,
+                    items = visibleItems,
+                    folders = folders,
+                    duplicates = duplicates,
+                )
             }
-            val folders = readFolders()
-            val items = readItems()
-            ReferenceLibraryState(
-                loading = false,
-                items = items,
-                folders = folders,
-            )
         }
         _state.value = loaded
     }
 
-    private suspend fun readFolders(): List<ReferenceFolder> {
-        val raw = AtomicFileStore.readTextOrNull(File(rootDir, "folders.json")) ?: return emptyList()
+    /**
+     * Explicitly removes duplicate folders (by normalized name) and duplicate global references
+     * (by resolved folder + normalized name + kind), remapping folderIds safely and preserving
+     * session-scoped items untouched.
+     */
+    suspend fun deduplicate(): DuplicateSummary {
+        val removed = mutex.withLock {
+            withContext(Dispatchers.IO) {
+                if (!rootDir.exists() || !rootDir.isDirectory) return@withContext DuplicateSummary()
+
+                val rawFolders = readRawObjects("folders.json")
+                val rawItems = readRawObjects("index.json")
+
+                // 1. Deduplicate folders by normalized name (keep first occurrence, remap rest)
+                val folderByName = LinkedHashMap<String, JsonObject>()
+                val folderIdRemap = mutableMapOf<String, String>()
+                val keptFolders = mutableListOf<JsonObject>()
+                var removedFolders = 0
+
+                for (folder in rawFolders) {
+                    val id = folder.string("id").ifBlank { folder.string("name") }
+                    val name = folder.string("name").ifBlank { id }
+                    val norm = normalizeKey(name)
+                    if (id.isBlank()) continue
+                    val existing = folderByName[norm]
+                    if (existing == null) {
+                        folderByName[norm] = folder
+                        keptFolders.add(folder)
+                        folderIdRemap[id] = id
+                    } else {
+                        val canonicalId = existing.string("id").ifBlank { existing.string("name") }
+                        folderIdRemap[id] = canonicalId
+                        removedFolders++
+                    }
+                }
+
+                // 2. Deduplicate global items (sessionOf == null) by (canonicalFolderId, normalizedName, kind)
+                // Keep the newest item (highest createdAt) or first if tied, and preserve session items untouched.
+                val seenKeys = mutableMapOf<Triple<String, String, String>, Int>()
+                val keptItems = mutableListOf<JsonObject>()
+                var removedItems = 0
+
+                for (item in rawItems) {
+                    val sessionOf = item.stringOrNull("sessionOf")?.takeIf(String::isNotBlank)
+                    if (sessionOf != null) {
+                        keptItems.add(item)
+                        continue
+                    }
+
+                    val oldFolderId = item.stringOrNull("folderId")?.takeIf(String::isNotBlank)
+                    val mappedFolderId = oldFolderId?.let { folderIdRemap[it] ?: it }
+                    val remappedItem = if (mappedFolderId != oldFolderId) {
+                        JsonObject(item + ("folderId" to (mappedFolderId?.let(::JsonPrimitive) ?: JsonNull)))
+                    } else {
+                        item
+                    }
+
+                    val key = Triple(
+                        mappedFolderId ?: "",
+                        normalizeKey(remappedItem.string("name")),
+                        remappedItem.string("kind").lowercase(),
+                    )
+                    val existingIndex = seenKeys[key]
+                    if (existingIndex == null) {
+                        seenKeys[key] = keptItems.size
+                        keptItems.add(remappedItem)
+                    } else {
+                        val existing = keptItems[existingIndex]
+                        val existingCreated = existing.longOrNull("createdAt") ?: 0L
+                        val candidateCreated = remappedItem.longOrNull("createdAt") ?: 0L
+                        // Prefer item that has an existing content file or newer timestamp
+                        val existingHasFile = contentFile(existing).isFile
+                        val candidateHasFile = contentFile(remappedItem).isFile
+                        if ((!existingHasFile && candidateHasFile) || (existingHasFile == candidateHasFile && candidateCreated > existingCreated)) {
+                            keptItems[existingIndex] = remappedItem
+                        }
+                        removedItems++
+                    }
+                }
+
+                if (removedFolders > 0 || removedItems > 0) {
+                    AtomicFileStore.writeTextAtomic(
+                        File(rootDir, "folders.json"),
+                        JsonCodec.encode(JsonArray(keptFolders)),
+                    )
+                    AtomicFileStore.writeTextAtomic(
+                        File(rootDir, "index.json"),
+                        JsonCodec.encode(JsonArray(keptItems)),
+                    )
+                }
+
+                DuplicateSummary(
+                    duplicateFolderCount = removedFolders,
+                    duplicateItemCount = removedItems,
+                )
+            }
+        }
+        refresh()
+        return removed
+    }
+
+    private fun contentFile(obj: JsonObject): File {
+        val id = obj.string("id")
+        val ext = obj.string("ext")
+        return File(rootDir, "$id.$ext")
+    }
+
+    private suspend fun readRawObjects(fileName: String): List<JsonObject> {
+        val raw = AtomicFileStore.readTextOrNull(File(rootDir, fileName)) ?: return emptyList()
         val array = JsonCodec.parseArrayOrNull(raw) ?: return emptyList()
         return array.mapNotNull { elem ->
             when (elem) {
-                is JsonObject -> {
-                    val id = elem.string("id").ifBlank { elem.string("name") }
-                    val name = elem.string("name").ifBlank { id }
-                    if (id.isBlank()) null else ReferenceFolder(id = id, name = name)
-                }
-                is JsonPrimitive -> {
-                    val name = elem.contentOrNull?.trim().orEmpty()
-                    if (name.isBlank()) null else ReferenceFolder(id = name, name = name)
+                is JsonObject -> elem
+                is JsonPrimitive -> elem.contentOrNull?.trim()?.takeIf(String::isNotBlank)?.let {
+                    JsonObject(mapOf("id" to JsonPrimitive(it), "name" to JsonPrimitive(it)))
                 }
                 else -> null
             }
         }
     }
 
-    private suspend fun readItems(): List<ReferenceItem> {
-        val raw = AtomicFileStore.readTextOrNull(File(rootDir, "index.json")) ?: return emptyList()
-        val array = JsonCodec.parseArrayOrNull(raw) ?: return emptyList()
-        return array.mapNotNull { elem ->
-            val obj = elem as? JsonObject ?: return@mapNotNull null
+    private fun parseFolders(rawFolders: List<JsonObject>): List<ReferenceFolder> =
+        rawFolders.mapNotNull { obj ->
+            val id = obj.string("id").ifBlank { obj.string("name") }
+            val name = obj.string("name").ifBlank { id }
+            if (id.isBlank()) null else ReferenceFolder(id = id, name = name)
+        }
+
+    private fun parseVisibleItems(rawItems: List<JsonObject>): List<ReferenceItem> =
+        rawItems.mapNotNull { obj ->
             val id = obj.string("id")
             if (id.isBlank()) return@mapNotNull null
+            if (!obj.stringOrNull("sessionOf").isNullOrBlank()) return@mapNotNull null
             ReferenceItem(
                 id = id,
                 name = obj.string("name").ifBlank { "이름 없는 참고 자료" },
@@ -81,5 +202,31 @@ class ReferenceRepository(
                 createdAt = obj.longOrNull("createdAt") ?: 0L,
             )
         }
+
+    private fun detectDuplicates(
+        folders: List<ReferenceFolder>,
+        items: List<ReferenceItem>,
+    ): DuplicateSummary {
+        val folderNameById = folders.associate { it.id to normalizeKey(it.name) }
+        val uniqueFolderNames = mutableSetOf<String>()
+        var dupFolders = 0
+        for (folder in folders) {
+            if (!uniqueFolderNames.add(normalizeKey(folder.name))) dupFolders++
+        }
+
+        val uniqueItemKeys = mutableSetOf<Triple<String, String, ReferenceKind>>()
+        var dupItems = 0
+        for (item in items) {
+            val folderKey = item.folderId?.let { folderNameById[it] ?: it } ?: ""
+            val key = Triple(folderKey, normalizeKey(item.name), item.kind)
+            if (!uniqueItemKeys.add(key)) dupItems++
+        }
+
+        return DuplicateSummary(
+            duplicateFolderCount = dupFolders,
+            duplicateItemCount = dupItems,
+        )
     }
+
+    private fun normalizeKey(text: String): String = text.trim().lowercase()
 }

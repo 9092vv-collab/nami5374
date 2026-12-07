@@ -6,7 +6,9 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import space.sgu.next.core.media.ThumbnailCache
 import space.sgu.next.core.storage.SecretVault
+import space.sgu.next.data.backup.BackupRepository
 import space.sgu.next.data.character.CharacterRepository
+import space.sgu.next.data.drive.GoogleDriveService
 import space.sgu.next.data.reference.ReferenceRepository
 import space.sgu.next.data.settings.SettingsRepository
 import java.io.File
@@ -24,6 +26,17 @@ class AppContainer(
     val characterRepository: CharacterRepository = CharacterRepository(File(filesDir, "characters"))
     val referenceRepository: ReferenceRepository = ReferenceRepository(File(filesDir, "references"))
     val settingsRepository: SettingsRepository = SettingsRepository(File(filesDir, "settings.json"))
+    val backupRepository: BackupRepository = BackupRepository(
+        filesDir = filesDir,
+        characterRepository = characterRepository,
+        referenceRepository = referenceRepository,
+        settingsRepository = settingsRepository,
+        secretVault = secretVault,
+    )
+    val googleDriveService: GoogleDriveService = GoogleDriveService(
+        secretVault = secretVault,
+        backupRepository = backupRepository,
+    )
 
     /** Loads existing user data in read-only mode on startup. Never overwrites existing files. */
     fun preloadReadOnly() {
@@ -31,5 +44,6 @@ class AppContainer(
         appScope.launch { referenceRepository.refresh() }
         appScope.launch { settingsRepository.load() }
         appScope.launch { secretVault.loadIfNeeded() }
+        appScope.launch { googleDriveService.refreshState() }
     }
 }

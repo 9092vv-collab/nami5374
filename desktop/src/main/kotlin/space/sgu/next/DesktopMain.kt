@@ -123,6 +123,42 @@ object DesktopBack {
 }
 
 fun main() {
+    space.sgu.next.core.platform.PlatformBridge.openBrowser = { url ->
+        runCatching {
+            val uri = java.net.URI(url)
+            if (java.awt.Desktop.isDesktopSupported() && java.awt.Desktop.getDesktop().isSupported(java.awt.Desktop.Action.BROWSE)) {
+                java.awt.Desktop.getDesktop().browse(uri)
+                true
+            } else if (System.getProperty("os.name").orEmpty().startsWith("Windows")) {
+                ProcessBuilder("rundll32", "url.dll,FileProtocolHandler", url).start()
+                true
+            } else {
+                false
+            }
+        }.getOrDefault(false)
+    }
+    space.sgu.next.core.platform.PlatformBridge.pickJsonFileToRead = { title, onResult ->
+        javax.swing.SwingUtilities.invokeLater {
+            val dialog = java.awt.FileDialog(DesktopApp.frame, title, java.awt.FileDialog.LOAD).apply {
+                file = "*.json"
+                isVisible = true
+            }
+            val selected = if (dialog.directory != null && dialog.file != null) File(dialog.directory, dialog.file) else null
+            val text = selected?.let { runCatching { it.readText(Charsets.UTF_8) }.getOrNull() }
+            onResult(text)
+        }
+    }
+    space.sgu.next.core.platform.PlatformBridge.pickJsonFileToSave = { title, defaultName, onResult ->
+        javax.swing.SwingUtilities.invokeLater {
+            val dialog = java.awt.FileDialog(DesktopApp.frame, title, java.awt.FileDialog.SAVE).apply {
+                file = defaultName
+                isVisible = true
+            }
+            val selected = if (dialog.directory != null && dialog.file != null) File(dialog.directory, dialog.file) else null
+            onResult(selected)
+        }
+    }
+
     val container = AppContainer(DesktopApp.ctx.filesDir)
     container.preloadReadOnly()
     DesktopHotkey.onHotkey = { DesktopApp.toggle() }
