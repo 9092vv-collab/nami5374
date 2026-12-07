@@ -111,6 +111,7 @@ fun MainShell(container: AppContainer) {
             CharacterEditorScreen(
                 characterId = current.characterId,
                 repository = container.characterRepository,
+                imageGenRepository = container.imageGenRepository,
                 thumbnailCache = container.thumbnailCache,
                 onOpenCharacter = { newId -> replaceTop(AppRoute.CharacterEditor(newId)) },
                 onBack = ::pop,

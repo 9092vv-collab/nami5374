@@ -86,9 +86,15 @@ object CardFields {
 
     /** 짧은 id: [prefix] + 3자리(숫자·영문 소문자, 46,656가지). [taken]에 있으면 다시 뽑음. */
     fun shortId(prefix: String, taken: Collection<String> = emptyList()): String {
+        val takenSet = if (taken is Set<String>) taken else taken.toHashSet()
+        val buf = CharArray(prefix.length + 3)
+        for (i in prefix.indices) buf[i] = prefix[i]
         while (true) {
-            val id = prefix + (1..3).map { ID_CHARS[Random.nextInt(ID_CHARS.length)] }.joinToString("")
-            if (id !in taken) return id
+            buf[prefix.length] = ID_CHARS[Random.nextInt(ID_CHARS.length)]
+            buf[prefix.length + 1] = ID_CHARS[Random.nextInt(ID_CHARS.length)]
+            buf[prefix.length + 2] = ID_CHARS[Random.nextInt(ID_CHARS.length)]
+            val id = String(buf)
+            if (id !in takenSet) return id
         }
     }
 
@@ -418,9 +424,9 @@ object CardFields {
     fun hasOnboarding(data: JsonObject?): Boolean =
         CardCodec.getAt(data, ONBOARDING).let { it != null && it !is JsonNull }
 
-    fun newOnboardingQuestion(number: Int): JsonObject = JsonObject(
+    fun newOnboardingQuestion(number: Int, taken: Collection<String> = emptyList()): JsonObject = JsonObject(
         mapOf(
-            "id" to JsonPrimitive(shortId("q")),
+            "id" to JsonPrimitive(shortId("q", taken)),
             "title" to JsonPrimitive(""),
             "type" to JsonPrimitive("single"),
             "varName" to JsonPrimitive("q$number"),

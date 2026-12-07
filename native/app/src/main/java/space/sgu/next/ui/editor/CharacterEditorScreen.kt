@@ -12,8 +12,6 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -113,6 +111,7 @@ private enum class EditorTab(val label: String) {
 fun CharacterEditorScreen(
     characterId: String,
     repository: CharacterRepository,
+    imageGenRepository: space.sgu.next.data.image.ImageGenRepository,
     thumbnailCache: ThumbnailCache,
     onOpenCharacter: (String) -> Unit,
     onBack: () -> Unit,
@@ -325,7 +324,10 @@ fun CharacterEditorScreen(
                         onOpenSub = { subScreen = it },
                     )
 
-                    EditorTab.Image -> ImageTabPreview()
+                    EditorTab.Image -> space.sgu.next.ui.image.CharacterImageTab(
+                        characterId = characterId,
+                        repository = imageGenRepository,
+                    )
                 }
             }
         }
@@ -1275,28 +1277,3 @@ private fun editorFieldColors() = OutlinedTextFieldDefaults.colors(
     unfocusedBorderColor = NamiColors.Line,
     focusedBorderColor = NamiColors.Ink,
 )
-
-
-// ---------- 이미지 탭 (지금은 태그 블록 화면만, 저장 연결 전) ----------
-
-@Composable
-private fun ImageTabPreview() {
-    var chars by remember { mutableStateOf(space.sgu.next.ui.image.previewTagCharacters()) }
-    var selected by remember { mutableStateOf(chars.firstOrNull()?.id) }
-    fun patch(charId: String, f: (space.sgu.next.ui.image.TagCharacterUi) -> space.sgu.next.ui.image.TagCharacterUi) {
-        chars = chars.map { if (it.id == charId) f(it) else it }
-    }
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
-        space.sgu.next.ui.image.TagBlockSection(
-            characters = chars,
-            selectedId = selected,
-            onSelectCharacter = { selected = it },
-            onAddCharacter = {},
-            onTogglePin = { id -> patch(id) { it.copy(pinned = !it.pinned) } },
-            onCharacterMenu = {},
-            onToggleBlock = { cid, bid -> patch(cid) { c -> c.copy(blocks = c.blocks.map { if (it.id == bid) it.copy(enabled = !it.enabled) else it }) } },
-            onOpenBlock = { _, _ -> },
-            onAddBlock = {},
-        )
-    }
-}

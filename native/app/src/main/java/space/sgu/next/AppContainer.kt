@@ -12,6 +12,7 @@ import space.sgu.next.data.background.BackgroundWorkRepository
 import space.sgu.next.data.backup.BackupRepository
 import space.sgu.next.data.character.CharacterRepository
 import space.sgu.next.data.drive.GoogleDriveService
+import space.sgu.next.data.image.ImageGenRepository
 import space.sgu.next.data.preset.BuiltinPromptsRepository
 import space.sgu.next.data.preset.PromptPresetRepository
 import space.sgu.next.data.reference.ReferenceRepository
@@ -30,6 +31,7 @@ class AppContainer(
 
     val thumbnailCache: ThumbnailCache = ThumbnailCache()
     val characterRepository: CharacterRepository = CharacterRepository(File(filesDir, "characters"))
+    val imageGenRepository: ImageGenRepository = ImageGenRepository(File(filesDir, "characters"))
     val referenceRepository: ReferenceRepository = ReferenceRepository(File(filesDir, "references"))
     val settingsRepository: SettingsRepository = SettingsRepository(File(filesDir, "settings.json"))
     val promptPresetRepository: PromptPresetRepository = PromptPresetRepository(
