@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -24,10 +25,15 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.CreateNewFolder
+import androidx.compose.material.icons.outlined.FileUpload
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -35,23 +41,30 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberTopAppBarState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
 import space.sgu.next.core.media.ThumbnailCache
+import space.sgu.next.core.platform.PlatformBridge
 import space.sgu.next.data.character.CharacterRepository
 import space.sgu.next.data.character.CharacterSummary
+import space.sgu.next.data.settings.SettingsRepository
 import space.sgu.next.ui.components.EmptyPlaceholder
 import space.sgu.next.ui.components.LocalThumbnail
 import space.sgu.next.ui.components.NamiTopBar
@@ -61,12 +74,21 @@ import space.sgu.next.ui.theme.NamiColors
 @Composable
 fun CharactersTab(
     repository: CharacterRepository,
+    settingsRepository: SettingsRepository,
     thumbnailCache: ThumbnailCache,
-    onSelectCharacter: (String) -> Unit = {},
+    onSelectCharacter: (String) -> Unit,
 ) {
     val state by repository.state.collectAsState()
+    val settingsSummary by settingsRepository.summary.collectAsState()
+    val scope = rememberCoroutineScope()
+
     var query by rememberSaveable { mutableStateOf("") }
     var activeFolder by rememberSaveable { mutableStateOf<String?>(null) }
+    var newFolderDialog by remember { mutableStateOf(false) }
+    var newFolderName by remember { mutableStateOf("") }
+    var deleteFolderTarget by remember { mutableStateOf<String?>(null) }
+    var statusMessage by remember { mutableStateOf<String?>(null) }
+    var importing by remember { mutableStateOf(false) }
 
     val validFolder = activeFolder?.takeIf { it in state.folders }
     val searching = query.isNotBlank()
@@ -84,7 +106,57 @@ fun CharactersTab(
                 title = "캐릭터",
                 subtitle = if (state.items.isEmpty()) "Nami next" else "총 ${state.items.size}개",
                 scrollBehavior = scrollBehavior,
+                actions = {
+                    IconButton(onClick = { newFolderName = ""; newFolderDialog = true }) {
+                        Icon(Icons.Outlined.CreateNewFolder, contentDescription = "폴더 추가", tint = NamiColors.Ink)
+                    }
+                    if (PlatformBridge.pickFileToOpen != null) {
+                        IconButton(
+                            enabled = !importing,
+                            onClick = {
+                                PlatformBridge.pickFileToOpen?.invoke("캐릭터 카드 가져오기 (CHARX · PNG · JSON)", "*.charx;*.png;*.json;*.zip") { file ->
+                                    if (file == null) return@invoke
+                                    importing = true
+                                    statusMessage = "카드를 가져오는 중…"
+                                    scope.launch {
+                                        runCatching { repository.importCardFile(file) }
+                                            .onSuccess { newId ->
+                                                statusMessage = null
+                                                onSelectCharacter(newId)
+                                            }
+                                            .onFailure { t ->
+                                                statusMessage = "가져오기 실패: ${t.message}"
+                                            }
+                                        importing = false
+                                    }
+                                }
+                            },
+                        ) {
+                            Icon(Icons.Outlined.FileUpload, contentDescription = "카드 가져오기", tint = NamiColors.Ink)
+                        }
+                    }
+                },
             )
+        },
+        floatingActionButton = {
+            ExtendedFloatingActionButton(
+                onClick = {
+                    scope.launch {
+                        val id = repository.createCharacter(
+                            defaultCreator = settingsSummary.creatorName,
+                            folder = validFolder,
+                        )
+                        onSelectCharacter(id)
+                    }
+                },
+                containerColor = NamiColors.Ink,
+                contentColor = Color.White,
+                shape = RoundedCornerShape(50),
+            ) {
+                Icon(Icons.Outlined.Add, contentDescription = null)
+                Spacer(Modifier.width(6.dp))
+                Text("새 캐릭터")
+            }
         },
     ) { pad ->
         if (state.loading) {
@@ -113,7 +185,7 @@ fun CharactersTab(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(top = pad.calculateTopPadding()),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 32.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 96.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -137,6 +209,17 @@ fun CharactersTab(
                 )
             }
 
+            if (!statusMessage.isNullOrBlank()) {
+                item(key = "status", span = { GridItemSpan(maxLineSpan) }) {
+                    Text(
+                        text = statusMessage.orEmpty(),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = NamiColors.Danger,
+                        modifier = Modifier.padding(horizontal = 4.dp),
+                    )
+                }
+            }
+
             if (validFolder != null && !searching) {
                 item(key = "folder_header", span = { GridItemSpan(maxLineSpan) }) {
                     Row(
@@ -155,6 +238,9 @@ fun CharactersTab(
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f),
                         )
+                        TextButton(onClick = { deleteFolderTarget = validFolder }) {
+                            Text("폴더 삭제", color = NamiColors.Sub)
+                        }
                     }
                 }
             }
@@ -164,7 +250,7 @@ fun CharactersTab(
                     EmptyPlaceholder(
                         icon = Icons.Filled.AutoAwesome,
                         title = "아직 캐릭터가 없어요",
-                        description = "저장된 캐릭터 카드가 여기에 표시됩니다.",
+                        description = "오른쪽 아래 '+ 새 캐릭터'로 만들거나 위쪽 가져오기 버튼으로 CHARX · PNG · JSON 카드를 불러오세요.",
                     )
                 }
             } else if (visibleItems.isEmpty() && (searching || validFolder != null)) {
@@ -196,6 +282,61 @@ fun CharactersTab(
                 )
             }
         }
+    }
+
+    if (newFolderDialog) {
+        AlertDialog(
+            onDismissRequest = { newFolderDialog = false },
+            containerColor = NamiColors.Card,
+            title = { Text("폴더 추가") },
+            text = {
+                OutlinedTextField(
+                    value = newFolderName,
+                    onValueChange = { newFolderName = it },
+                    placeholder = { Text("폴더 이름", color = NamiColors.Sub) },
+                    singleLine = true,
+                    colors = OutlinedTextFieldDefaults.colors(
+                        unfocusedBorderColor = NamiColors.Line,
+                        focusedBorderColor = NamiColors.Ink,
+                    ),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = newFolderName.isNotBlank(),
+                    onClick = {
+                        val name = newFolderName.trim()
+                        newFolderDialog = false
+                        scope.launch { repository.addFolder(name) }
+                    },
+                ) { Text("추가", color = NamiColors.Ink) }
+            },
+            dismissButton = {
+                TextButton(onClick = { newFolderDialog = false }) { Text("취소", color = NamiColors.Sub) }
+            },
+        )
+    }
+
+    deleteFolderTarget?.let { target ->
+        AlertDialog(
+            onDismissRequest = { deleteFolderTarget = null },
+            containerColor = NamiColors.Card,
+            title = { Text("폴더 삭제") },
+            text = { Text("'$target' 폴더를 삭제할까요? 안에 있는 캐릭터들은 삭제되지 않고 폴더 밖으로 이동합니다.") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        deleteFolderTarget = null
+                        activeFolder = null
+                        scope.launch { repository.deleteFolder(target) }
+                    },
+                ) { Text("삭제", color = NamiColors.Danger) }
+            },
+            dismissButton = {
+                TextButton(onClick = { deleteFolderTarget = null }) { Text("취소", color = NamiColors.Sub) }
+            },
+        )
     }
 }
 

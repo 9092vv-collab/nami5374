@@ -158,6 +158,16 @@ fun main() {
             onResult(selected)
         }
     }
+    space.sgu.next.core.platform.PlatformBridge.pickFileToOpen = { title, pattern, onResult ->
+        javax.swing.SwingUtilities.invokeLater {
+            val dialog = java.awt.FileDialog(DesktopApp.frame, title, java.awt.FileDialog.LOAD).apply {
+                if (pattern.isNotBlank()) file = pattern
+                isVisible = true
+            }
+            val selected = if (dialog.directory != null && dialog.file != null) File(dialog.directory, dialog.file) else null
+            onResult(selected)
+        }
+    }
 
     val container = AppContainer(DesktopApp.ctx.filesDir)
     container.preloadReadOnly()

@@ -15,4 +15,7 @@ object PlatformBridge {
 
     /** Opens a file save dialog to choose a destination .json file. */
     var pickJsonFileToSave: ((title: String, defaultFileName: String, onResult: (File?) -> Unit) -> Unit)? = null
+
+    /** Opens a native file chooser for arbitrary files (e.g. .charx, .png, .json, images). */
+    var pickFileToOpen: ((title: String, filePattern: String, onResult: (File?) -> Unit) -> Unit)? = null
 }

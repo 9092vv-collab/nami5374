@@ -37,6 +37,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
 import space.sgu.next.AppContainer
 import space.sgu.next.ui.characters.CharactersTab
+import space.sgu.next.ui.editor.CharacterEditorScreen
 import space.sgu.next.ui.references.ReferencesTab
 import space.sgu.next.ui.settings.DriveBackupScreen
 import space.sgu.next.ui.settings.ModelDetailScreen
@@ -58,6 +59,7 @@ enum class MainTab(
 }
 
 private sealed interface AppRoute {
+    data class CharacterEditor(val characterId: String) : AppRoute
     data object DriveBackup : AppRoute
     data object Processors : AppRoute
     data object Providers : AppRoute
@@ -76,6 +78,14 @@ fun MainShell(container: AppContainer) {
         backStack.add(route)
     }
 
+    fun replaceTop(route: AppRoute) {
+        if (backStack.isNotEmpty()) {
+            backStack[backStack.lastIndex] = route
+        } else {
+            backStack.add(route)
+        }
+    }
+
     fun pop() {
         if (backStack.isNotEmpty()) {
             backStack.removeAt(backStack.lastIndex)
@@ -83,6 +93,16 @@ fun MainShell(container: AppContainer) {
     }
 
     when (val current = backStack.lastOrNull()) {
+        is AppRoute.CharacterEditor -> {
+            CharacterEditorScreen(
+                characterId = current.characterId,
+                repository = container.characterRepository,
+                thumbnailCache = container.thumbnailCache,
+                onOpenCharacter = { newId -> replaceTop(AppRoute.CharacterEditor(newId)) },
+                onBack = ::pop,
+            )
+            return
+        }
         is AppRoute.DriveBackup -> {
             DriveBackupScreen(
                 driveService = container.googleDriveService,
@@ -146,7 +166,9 @@ fun MainShell(container: AppContainer) {
         when (selectedTab) {
             MainTab.Characters -> CharactersTab(
                 repository = container.characterRepository,
+                settingsRepository = container.settingsRepository,
                 thumbnailCache = container.thumbnailCache,
+                onSelectCharacter = { id -> push(AppRoute.CharacterEditor(id)) },
             )
             MainTab.References -> ReferencesTab(
                 repository = container.referenceRepository,
