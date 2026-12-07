@@ -65,11 +65,7 @@ fun SettingsTab(
     }
 
     val mainModelName = api.model(api.processors.mainModelId)?.name ?: "미지정"
-    val subLabel = if (api.processors.subDisabled) {
-        "서브 꺼짐"
-    } else {
-        api.model(api.processors.subModelId)?.name?.let { "서브 $it" } ?: "서브 미지정"
-    }
+    val fallbackLabel = api.model(api.processors.mainFallbackModelId)?.name?.let { "폴백 $it" } ?: "폴백 없음"
     val providerSummary = if (api.providers.isEmpty()) {
         "없음 · 눌러서 추가 (Vertex AI · NovelAI)"
     } else {
@@ -100,7 +96,7 @@ fun SettingsTab(
                     index = 0,
                     total = 3,
                     title = "프로세서 배정",
-                    subtitle = "메인 $mainModelName · $subLabel",
+                    subtitle = "메인 $mainModelName · $fallbackLabel",
                     icon = Icons.Outlined.Tune,
                     onClick = onOpenProcessors,
                 )

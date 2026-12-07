@@ -81,10 +81,8 @@ class ApiRepositoryTest {
 
         val modelId = apiRepo.addModel(vertexId, "gemini-4-hydrogen", "Hydrogen")
         apiRepo.setProcessorField("main", "modelId", JsonPrimitive(modelId))
-        apiRepo.setProcessorField("sub", "disabled", JsonPrimitive(true))
 
         assertEquals(modelId, apiRepo.state.value.processors.mainModelId)
-        assertTrue(apiRepo.state.value.processors.subDisabled)
 
         // Removing provider removes its models and clears processor assignments
         apiRepo.removeProvider(vertexId)

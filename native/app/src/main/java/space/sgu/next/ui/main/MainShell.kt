@@ -47,6 +47,9 @@ import space.sgu.next.ui.settings.ProviderDetailScreen
 import space.sgu.next.ui.settings.ProvidersScreen
 import space.sgu.next.ui.settings.SettingsTab
 import space.sgu.next.ui.system.ArtStyleScreen
+import space.sgu.next.ui.system.PromptPresetBlocksScreen
+import space.sgu.next.ui.system.PromptPresetsScreen
+import space.sgu.next.ui.system.RisuPresetEditorScreen
 import space.sgu.next.ui.system.SystemTab
 import space.sgu.next.ui.theme.NamiColors
 
@@ -62,6 +65,9 @@ enum class MainTab(
 
 private sealed interface AppRoute {
     data class CharacterEditor(val characterId: String) : AppRoute
+    data object PromptPresets : AppRoute
+    data class PromptPresetBlocks(val presetId: String) : AppRoute
+    data object RisuPresetEditor : AppRoute
     data object ArtStyle : AppRoute
     data object References : AppRoute
     data object DriveBackup : AppRoute
@@ -105,6 +111,26 @@ fun MainShell(container: AppContainer) {
                 onOpenCharacter = { newId -> replaceTop(AppRoute.CharacterEditor(newId)) },
                 onBack = ::pop,
             )
+            return
+        }
+        is AppRoute.PromptPresets -> {
+            PromptPresetsScreen(
+                repository = container.promptPresetRepository,
+                onOpenBlocks = { id -> push(AppRoute.PromptPresetBlocks(id)) },
+                onBack = ::pop,
+            )
+            return
+        }
+        is AppRoute.PromptPresetBlocks -> {
+            PromptPresetBlocksScreen(
+                presetId = current.presetId,
+                repository = container.promptPresetRepository,
+                onBack = ::pop,
+            )
+            return
+        }
+        is AppRoute.RisuPresetEditor -> {
+            RisuPresetEditorScreen(onBack = ::pop)
             return
         }
         is AppRoute.ArtStyle -> {
@@ -191,8 +217,11 @@ fun MainShell(container: AppContainer) {
                 onSelectCharacter = { id -> push(AppRoute.CharacterEditor(id)) },
             )
             MainTab.System -> SystemTab(
+                promptPresetRepository = container.promptPresetRepository,
                 artStyleRepository = container.artStyleRepository,
                 referenceRepository = container.referenceRepository,
+                onOpenPromptPresets = { push(AppRoute.PromptPresets) },
+                onOpenRisuPresetEditor = { push(AppRoute.RisuPresetEditor) },
                 onOpenArtStyle = { push(AppRoute.ArtStyle) },
                 onOpenReferences = { push(AppRoute.References) },
             )

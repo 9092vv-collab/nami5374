@@ -72,8 +72,6 @@ fun ModelsScreen(
     fun roleTag(modelId: String): String? = when (modelId) {
         procs.mainModelId -> "메인"
         procs.mainFallbackModelId -> "메인 폴백"
-        procs.subModelId -> "서브"
-        procs.subFallbackModelId -> "서브 폴백"
         else -> null
     }
 

@@ -116,10 +116,6 @@ data class ModelConfig(
 data class ProcessorConfig(
     val mainModelId: String? = null,
     val mainFallbackModelId: String? = null,
-    val subDisabled: Boolean = false,
-    val subModelId: String? = null,
-    val subFallbackModelId: String? = null,
-    val subChatRange: Int = 2,
     val requestTimeoutMs: Long = 180_000L,
     val retries: Int = 2,
 )

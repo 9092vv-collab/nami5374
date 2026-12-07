@@ -391,20 +391,12 @@ class ApiRepository(
 
     private fun clearModelsFromProcessors(procs: JsonObject?, goneIds: Set<String>): JsonObject {
         if (procs == null) return JsonObject(emptyMap())
-        fun cleanRole(roleObj: JsonObject?): JsonObject {
-            val map = (roleObj ?: JsonObject(emptyMap())).toMutableMap()
-            for (k in listOf("modelId", "fallbackModelId")) {
-                val cur = (map[k] as? JsonPrimitive)?.content
-                if (cur != null && cur in goneIds) map[k] = JsonNull
-            }
-            return JsonObject(map)
+        val mainMap = (procs.obj("main") ?: JsonObject(emptyMap())).toMutableMap()
+        for (k in listOf("modelId", "fallbackModelId")) {
+            val cur = (mainMap[k] as? JsonPrimitive)?.content
+            if (cur != null && cur in goneIds) mainMap[k] = JsonNull
         }
-        return JsonObject(
-            procs + mapOf(
-                "main" to cleanRole(procs.obj("main")),
-                "sub" to cleanRole(procs.obj("sub")),
-            ),
-        )
+        return JsonObject(procs + ("main" to JsonObject(mainMap)))
     }
 
     private fun parseState(root: JsonObject): ApiSettingsState {
@@ -461,14 +453,9 @@ class ApiRepository(
 
         val procs = root.obj("processors")
         val main = procs.obj("main")
-        val sub = procs.obj("sub")
         val processors = ProcessorConfig(
             mainModelId = main.stringOrNull("modelId")?.takeIf(String::isNotBlank),
             mainFallbackModelId = main.stringOrNull("fallbackModelId")?.takeIf(String::isNotBlank),
-            subDisabled = sub.boolean("disabled", default = false),
-            subModelId = sub.stringOrNull("modelId")?.takeIf(String::isNotBlank),
-            subFallbackModelId = sub.stringOrNull("fallbackModelId")?.takeIf(String::isNotBlank),
-            subChatRange = sub.doubleVal("chatRange")?.toInt() ?: 2,
             requestTimeoutMs = root.longOrNull("requestTimeoutMs") ?: 180_000L,
             retries = root.doubleVal("retries")?.toInt() ?: 2,
         )

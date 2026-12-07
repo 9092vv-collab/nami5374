@@ -60,8 +60,7 @@ fun ProcessorsScreen(
     val chatModels = state.chatModels()
     val scope = rememberCoroutineScope()
 
-    var pickingTarget by remember { mutableStateOf<Pair<String, String>?>(null) }
-    var chatRangeInput by remember(procs.subChatRange) { mutableStateOf(procs.subChatRange.toString()) }
+    var pickingKey by remember { mutableStateOf<String?>(null) }
     var timeoutInput by remember(procs.requestTimeoutMs) { mutableStateOf((procs.requestTimeoutMs / 1000L).toString()) }
     var retriesInput by remember(procs.retries) { mutableStateOf(procs.retries.toString()) }
     var savedMsg by remember { mutableStateOf<String?>(null) }
@@ -77,7 +76,7 @@ fun ProcessorsScreen(
         topBar = {
             NamiTopBar(
                 title = "프로세서 배정",
-                subtitle = "메인: 작성 · 서브: 판단",
+                subtitle = "메인 프로세서가 판단·열람·작성을 모두 수행합니다",
                 onBack = onBack,
             )
         },
@@ -96,7 +95,7 @@ fun ProcessorsScreen(
                     title = "메인 모델 (기본값)",
                     subtitle = modelLabel(procs.mainModelId),
                     icon = Icons.Outlined.Memory,
-                    onClick = { pickingTarget = "main" to "modelId" },
+                    onClick = { pickingKey = "modelId" },
                 )
             }
             item(key = "main_fallback") {
@@ -106,79 +105,8 @@ fun ProcessorsScreen(
                     title = "폴백 모델 (선택)",
                     subtitle = "${modelLabel(procs.mainFallbackModelId)} · 메인 실패 시 자동 재시도",
                     icon = Icons.Outlined.Memory,
-                    onClick = { pickingTarget = "main" to "fallbackModelId" },
+                    onClick = { pickingKey = "fallbackModelId" },
                 )
-            }
-
-            item(key = "sec_sub") { SectionHeader("서브 프로세서") }
-            item(key = "sub_toggle") {
-                val totalSubRows = if (procs.subDisabled) 1 else 3
-                GroupedCardRow(
-                    index = 0,
-                    total = totalSubRows,
-                    title = "서브 프로세서 비활성화",
-                    subtitle = "서브 판단 단계를 건너뛰고 메인 프로세서가 바로 작업합니다.",
-                    trailing = {
-                        NamiSwitch(checked = procs.subDisabled) { off ->
-                            scope.launch { apiRepository.setProcessorField("sub", "disabled", JsonPrimitive(off)) }
-                        }
-                    },
-                )
-            }
-
-            if (!procs.subDisabled) {
-                item(key = "sub_model") {
-                    GroupedCardRow(
-                        index = 1,
-                        total = 3,
-                        title = "서브 모델",
-                        subtitle = modelLabel(procs.subModelId),
-                        icon = Icons.Outlined.Memory,
-                        onClick = { pickingTarget = "sub" to "modelId" },
-                    )
-                }
-                item(key = "sub_fallback") {
-                    GroupedCardRow(
-                        index = 2,
-                        total = 3,
-                        title = "서브 폴백 모델 (선택)",
-                        subtitle = "${modelLabel(procs.subFallbackModelId)} · 서브 실패 시 자동 재시도",
-                        icon = Icons.Outlined.Memory,
-                        onClick = { pickingTarget = "sub" to "fallbackModelId" },
-                    )
-                }
-                item(key = "sub_range") {
-                    Column(Modifier.padding(top = 8.dp)) {
-                        CardPanel {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                OutlinedTextField(
-                                    value = chatRangeInput,
-                                    onValueChange = { chatRangeInput = it },
-                                    label = { Text("채팅 열람 범위 (최근 메시지 수)") },
-                                    singleLine = true,
-                                    colors = OutlinedTextFieldDefaults.colors(
-                                        unfocusedBorderColor = NamiColors.Line,
-                                        focusedBorderColor = NamiColors.Ink,
-                                    ),
-                                    modifier = Modifier.weight(1f),
-                                )
-                                Button(
-                                    onClick = {
-                                        val v = chatRangeInput.trim().toIntOrNull()?.coerceAtLeast(0) ?: return@Button
-                                        scope.launch {
-                                            apiRepository.setProcessorField("sub", "chatRange", JsonPrimitive(v))
-                                            savedMsg = "채팅 열람 범위를 저장했어요."
-                                        }
-                                    },
-                                    colors = ButtonDefaults.buttonColors(containerColor = NamiColors.Ink, contentColor = Color.White),
-                                ) { Text("저장") }
-                            }
-                        }
-                    }
-                }
             }
 
             item(key = "sec_network") { SectionHeader("네트워크") }
@@ -246,19 +174,13 @@ fun ProcessorsScreen(
         }
     }
 
-    pickingTarget?.let { (role, key) ->
-        val currentId = when (role to key) {
-            "main" to "modelId" -> procs.mainModelId
-            "main" to "fallbackModelId" -> procs.mainFallbackModelId
-            "sub" to "modelId" -> procs.subModelId
-            "sub" to "fallbackModelId" -> procs.subFallbackModelId
-            else -> null
-        }
+    pickingKey?.let { key ->
+        val currentId = if (key == "modelId") procs.mainModelId else procs.mainFallbackModelId
         val options: List<Pair<String?, String>> =
             listOf(null to "해제 (미지정)") + chatModels.map { it.id to modelLabel(it.id) }
 
         AlertDialog(
-            onDismissRequest = { pickingTarget = null },
+            onDismissRequest = { pickingKey = null },
             containerColor = NamiColors.Card,
             title = { Text("모델 선택") },
             text = {
@@ -277,12 +199,12 @@ fun ProcessorsScreen(
                                 .clickable {
                                     scope.launch {
                                         apiRepository.setProcessorField(
-                                            role = role,
+                                            role = "main",
                                             key = key,
                                             value = if (id == null) JsonNull else JsonPrimitive(id),
                                         )
                                     }
-                                    pickingTarget = null
+                                    pickingKey = null
                                 }
                                 .padding(vertical = 6.dp),
                             verticalAlignment = Alignment.CenterVertically,
@@ -295,7 +217,7 @@ fun ProcessorsScreen(
                 }
             },
             confirmButton = {
-                TextButton(onClick = { pickingTarget = null }) { Text("닫기", color = NamiColors.Sub) }
+                TextButton(onClick = { pickingKey = null }) { Text("닫기", color = NamiColors.Sub) }
             },
         )
     }

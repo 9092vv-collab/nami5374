@@ -11,6 +11,7 @@ import space.sgu.next.data.api.ApiRepository
 import space.sgu.next.data.backup.BackupRepository
 import space.sgu.next.data.character.CharacterRepository
 import space.sgu.next.data.drive.GoogleDriveService
+import space.sgu.next.data.preset.PromptPresetRepository
 import space.sgu.next.data.reference.ReferenceRepository
 import space.sgu.next.data.settings.SettingsRepository
 import space.sgu.next.data.style.ArtStyleRepository
@@ -29,6 +30,10 @@ class AppContainer(
     val characterRepository: CharacterRepository = CharacterRepository(File(filesDir, "characters"))
     val referenceRepository: ReferenceRepository = ReferenceRepository(File(filesDir, "references"))
     val settingsRepository: SettingsRepository = SettingsRepository(File(filesDir, "settings.json"))
+    val promptPresetRepository: PromptPresetRepository = PromptPresetRepository(
+        settingsRepository = settingsRepository,
+        scope = appScope,
+    )
     val artStyleRepository: ArtStyleRepository = ArtStyleRepository(
         libraryFile = File(File(filesDir, "settings"), "art-styles.json"),
         settingsRepository = settingsRepository,

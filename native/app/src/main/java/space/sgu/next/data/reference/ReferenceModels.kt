@@ -14,7 +14,7 @@ enum class ReferenceKind(val wireValue: String, val label: String) {
 
 enum class ReferenceActivation(val wireValue: String, val label: String) {
     Always("always", "상시"),
-    Sub("sub", "서브 판단"),
+    Sub("sub", "메인 판단"),
     Keyword("keyword", "키워드"),
     Off("off", "비활성화");
 
