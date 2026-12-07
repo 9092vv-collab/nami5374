@@ -12,6 +12,7 @@ import androidx.compose.material.icons.outlined.CollectionsBookmark
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.Memory
+import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -28,8 +29,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.unit.dp
 import space.sgu.next.BuildConfig
+import space.sgu.next.core.platform.PlatformBridge
 import space.sgu.next.core.storage.SecretVault
 import space.sgu.next.data.api.ApiRepository
+import space.sgu.next.data.background.BackgroundWorkRepository
 import space.sgu.next.data.character.CharacterRepository
 import space.sgu.next.data.drive.GoogleDriveService
 import space.sgu.next.data.reference.ReferenceRepository
@@ -48,17 +51,21 @@ fun SettingsTab(
     referenceRepository: ReferenceRepository,
     settingsRepository: SettingsRepository,
     apiRepository: ApiRepository,
+    backgroundWorkRepository: BackgroundWorkRepository,
     secretVault: SecretVault,
     googleDriveService: GoogleDriveService,
     onOpenProcessors: () -> Unit,
     onOpenProviders: () -> Unit,
     onOpenModels: () -> Unit,
+    onOpenBackgroundWork: () -> Unit,
     onOpenDriveBackup: () -> Unit,
 ) {
     val characters by characterRepository.state.collectAsState()
     val references by referenceRepository.state.collectAsState()
     val settings by settingsRepository.summary.collectAsState()
     val api by apiRepository.state.collectAsState()
+    val bgSettings by backgroundWorkRepository.settings.collectAsState()
+    val activeJobs by backgroundWorkRepository.activeJobs.collectAsState()
     val driveState by googleDriveService.state.collectAsState()
     val secretCount by produceState<Int?>(initialValue = null, key1 = secretVault, key2 = settings) {
         value = secretVault.count()
@@ -70,6 +77,17 @@ fun SettingsTab(
         "없음 · 눌러서 추가 (Vertex AI · NovelAI)"
     } else {
         "${api.providers.size}개 · " + api.providers.joinToString(", ") { it.name }
+    }
+
+    val bgSubtitle = buildString {
+        append(if (bgSettings.foregroundService) "포그라운드 서비스 켜짐" else "포그라운드 서비스 꺼짐")
+        if (PlatformBridge.isDesktop) {
+            val hk = PlatformBridge.hideHotkeyLabel?.invoke()
+            if (!hk.isNullOrBlank()) append(" · 숨기기 $hk")
+        }
+        if (activeJobs.isNotEmpty()) {
+            append(" · 진행 중 ${activeJobs.size}개")
+        }
     }
 
     val scrollBehavior = TopAppBarDefaults.enterAlwaysScrollBehavior(rememberTopAppBarState())
@@ -122,7 +140,17 @@ fun SettingsTab(
                 )
             }
 
-            item(key = "sec_backup") { SectionHeader("백업 · 연동") }
+            item(key = "sec_backup") { SectionHeader("백그라운드 · 연동") }
+            item(key = "row_background") {
+                GroupedCardRow(
+                    index = 0,
+                    total = 2,
+                    title = "백그라운드 작업",
+                    subtitle = bgSubtitle,
+                    icon = Icons.Outlined.Notifications,
+                    onClick = onOpenBackgroundWork,
+                )
+            }
             item(key = "row_drive") {
                 val subtitle = if (driveState.connected) {
                     "${driveState.accountEmail.ifBlank { "연결됨" }} · 폴더 '${driveState.folderName}'"
@@ -130,8 +158,8 @@ fun SettingsTab(
                     "구글 드라이브 연동 · 백업 덮어쓰기 · 불러오기"
                 }
                 GroupedCardRow(
-                    index = 0,
-                    total = 1,
+                    index = 1,
+                    total = 2,
                     title = "구글 드라이브 · 백업 · 복원",
                     subtitle = subtitle,
                     icon = if (driveState.connected) Icons.Outlined.CloudDone else Icons.Outlined.Cloud,

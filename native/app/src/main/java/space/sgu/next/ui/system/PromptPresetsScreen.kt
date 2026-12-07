@@ -66,7 +66,9 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import space.sgu.next.core.platform.PlatformBridge
 import space.sgu.next.core.storage.AtomicFileStore
+import space.sgu.next.data.preset.BuiltinPromptsRepository
 import space.sgu.next.data.preset.PromptBlock
+import space.sgu.next.data.preset.PromptBlockRole
 import space.sgu.next.data.preset.PromptBlockType
 import space.sgu.next.data.preset.PromptPresetRepository
 import space.sgu.next.ui.components.NamiTopBar
@@ -104,7 +106,7 @@ fun PromptPresetsScreen(
         topBar = {
             NamiTopBar(
                 title = "프롬프트 프리셋",
-                subtitle = "작업실 메인 프로세서 블록 조립 프리셋",
+                subtitle = "시스템 · 유저 · 봇(프리필) 역할 기반 블록 프리셋",
                 onBack = onBack,
             )
         },
@@ -120,6 +122,9 @@ fun PromptPresetsScreen(
             itemsIndexed(state.presets, key = { _, p -> p.id }) { _, preset ->
                 val isSelected = preset.id == selectedPreset?.id
                 val isDefault = preset.id == state.activePresetId
+                val hasPrefill = preset.blocks
+                    .lastOrNull { it.enabled && it.type != PromptBlockType.CachePoint }
+                    ?.let { it.type.supportsRole && it.roleEnum == PromptBlockRole.Bot } == true
                 val shape = RoundedCornerShape(16.dp)
                 Row(
                     modifier = Modifier
@@ -139,7 +144,11 @@ fun PromptPresetsScreen(
                             color = NamiColors.Ink,
                         )
                         Text(
-                            text = "블록 ${preset.blocks.size}개" + if (isDefault) " · 기본 프리셋 (★)" else "",
+                            text = buildString {
+                                append("블록 ${preset.blocks.size}개")
+                                if (hasPrefill) append(" · 봇 프리필 켜짐")
+                                if (isDefault) append(" · 기본 프리셋 (★)")
+                            },
                             style = MaterialTheme.typography.bodySmall,
                             color = NamiColors.Sub,
                         )
@@ -351,9 +360,11 @@ fun PromptPresetsScreen(
 fun PromptPresetBlocksScreen(
     presetId: String,
     repository: PromptPresetRepository,
+    builtinPromptsRepository: BuiltinPromptsRepository,
     onBack: () -> Unit,
 ) {
     val state by repository.state.collectAsState()
+    val builtinState by builtinPromptsRepository.state.collectAsState()
     val preset = state.presets.firstOrNull { it.id == presetId }
     val scope = rememberCoroutineScope()
 
@@ -381,6 +392,7 @@ fun PromptPresetBlocksScreen(
         if (block != null) {
             PromptBlockDetailEditor(
                 block = block,
+                defaultOutputFormat = builtinState.get("main.outputFormat"),
                 onSave = { updated ->
                     scope.launch {
                         val next = blocks.toMutableList().apply { this[idx] = updated }
@@ -408,9 +420,9 @@ fun PromptPresetBlocksScreen(
     val prefillIndex = blocks.indexOfLast { it.enabled && it.type != PromptBlockType.CachePoint }
         .let { lastIdx ->
             if (lastIdx >= 0 &&
-                blocks[lastIdx].type == PromptBlockType.Text &&
-                blocks[lastIdx].effectiveRole == "assistant" &&
-                blocks[lastIdx].text.isNotBlank()
+                blocks[lastIdx].type.supportsRole &&
+                blocks[lastIdx].roleEnum == PromptBlockRole.Bot &&
+                (blocks[lastIdx].type != PromptBlockType.Text || blocks[lastIdx].text.isNotBlank())
             ) {
                 lastIdx
             } else {
@@ -436,7 +448,7 @@ fun PromptPresetBlocksScreen(
         ) {
             item(key = "hint") {
                 Text(
-                    text = "위에서 아래 순서대로 메인 프로세서 프롬프트가 조립됩니다. 블록을 눌러 내용을 편집하세요.",
+                    text = "위에서 아래 순서대로 메인 프로세서 프롬프트가 조립됩니다. 각 블록의 역할은 시스템 · 유저 · 봇 3가지로 나뉘며, 켜져 있는 맨 마지막 블록이 '봇' 역할이면 모델이 그 문장에 이어서 답하는 프리필로 동작합니다.",
                     style = MaterialTheme.typography.bodySmall,
                     color = NamiColors.Sub,
                     modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp),
@@ -445,11 +457,12 @@ fun PromptPresetBlocksScreen(
 
             itemsIndexed(blocks, key = { _, b -> b.id }) { idx, b ->
                 val shape = RoundedCornerShape(16.dp)
+                val isPrefill = idx == prefillIndex
                 val meta = when (b.type) {
                     PromptBlockType.Chat -> "${b.type.label} · ${b.chatRangeSummary()}"
-                    PromptBlockType.CachePoint -> "${b.type.label} · 깊이 ${b.cacheDepth} · ${b.cacheRole}"
-                    else -> "${b.type.label} · ${b.effectiveRole}"
-                } + (if (idx == prefillIndex) " · 프리필" else "") + (if (!b.enabled) " · 꺼짐" else "")
+                    PromptBlockType.CachePoint -> "${b.type.label} · 깊이 ${b.cacheDepth} · 대상 ${b.cacheRoleLabel()}"
+                    else -> b.type.label
+                } + (if (!b.enabled) " · 꺼짐" else "")
 
                 Row(
                     modifier = Modifier
@@ -457,25 +470,32 @@ fun PromptPresetBlocksScreen(
                         .padding(horizontal = 16.dp, vertical = 3.dp)
                         .clip(shape)
                         .background(NamiColors.Card)
-                        .border(1.dp, NamiColors.Line, shape)
+                        .border(1.dp, if (isPrefill) NamiColors.Accent else NamiColors.Line, shape)
                         .clickable { editingBlockIndex = idx }
                         .padding(start = 14.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Column(modifier = Modifier.weight(1f).padding(vertical = 4.dp)) {
-                        Text(
-                            text = b.name.ifBlank { b.type.label },
-                            style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold),
-                            color = if (b.enabled) NamiColors.Ink else NamiColors.Sub,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            BlockRoleBadge(block = b, isPrefill = isPrefill)
+                            Text(
+                                text = b.name.ifBlank { b.type.label },
+                                style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold),
+                                color = if (b.enabled) NamiColors.Ink else NamiColors.Sub,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                         Text(
                             text = meta,
                             style = MaterialTheme.typography.bodySmall,
                             color = NamiColors.Sub,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(top = 2.dp),
                         )
                     }
                     NamiSwitch(checked = b.enabled) { on ->
@@ -552,6 +572,29 @@ fun PromptPresetBlocksScreen(
             title = { Text("블록 추가") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(NamiColors.AccentSoft)
+                            .clickable {
+                                showAddBlockDialog = false
+                                scope.launch {
+                                    val next = blocks + PromptPresetRepository.newBlockOf(
+                                        type = PromptBlockType.Text,
+                                        roleOverride = PromptBlockRole.Bot,
+                                        nameOverride = "프리필",
+                                    )
+                                    repository.replaceBlocks(preset.id, next)
+                                    editingBlockIndex = next.lastIndex
+                                }
+                            }
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                    ) {
+                        Text("프리필 (봇 역할 텍스트)", style = MaterialTheme.typography.labelLarge, color = NamiColors.Accent)
+                        Text("맨 끝에 두면 모델이 이 문장에 바로 이어서 답변을 시작합니다.", style = MaterialTheme.typography.bodySmall, color = NamiColors.Ink)
+                    }
+
                     PromptBlockType.entries.forEach { t ->
                         Column(
                             modifier = Modifier
@@ -601,16 +644,46 @@ fun PromptPresetBlocksScreen(
     }
 }
 
+@Composable
+private fun BlockRoleBadge(block: PromptBlock, isPrefill: Boolean) {
+    val (label, bg, fg) = when (block.type) {
+        PromptBlockType.Chat -> Triple("챗", NamiColors.SurfaceMuted, NamiColors.Sub)
+        PromptBlockType.CachePoint -> Triple("캐시", NamiColors.SurfaceMuted, NamiColors.Sub)
+        else -> when (block.roleEnum) {
+            PromptBlockRole.System -> Triple("시스템", NamiColors.Pill, NamiColors.Ink)
+            PromptBlockRole.User -> Triple("유저", Color(0xFFE5EFFA), Color(0xFF1F4E79))
+            PromptBlockRole.Bot -> Triple(
+                if (isPrefill) "봇 · 프리필" else "봇",
+                NamiColors.AccentSoft,
+                NamiColors.Accent,
+            )
+        }
+    }
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(999.dp))
+            .background(bg)
+            .padding(horizontal = 8.dp, vertical = 2.dp),
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+            color = fg,
+        )
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 private fun PromptBlockDetailEditor(
     block: PromptBlock,
+    defaultOutputFormat: String,
     onSave: (PromptBlock) -> Unit,
     onDelete: () -> Unit,
     onBack: () -> Unit,
 ) {
     var name by remember(block) { mutableStateOf(block.name) }
-    var role by remember(block) { mutableStateOf(block.role) }
+    var roleEnum by remember(block) { mutableStateOf(block.roleEnum) }
     var text by remember(block) { mutableStateOf(block.text) }
     var fieldFormat by remember(block) { mutableStateOf(block.fieldFormat) }
     var rangeStartInput by remember(block) { mutableStateOf(block.rangeStart.toString()) }
@@ -621,7 +694,7 @@ private fun PromptBlockDetailEditor(
 
     fun buildUpdated(): PromptBlock = block.copy(
         name = name.trim().ifEmpty { block.type.label },
-        role = role,
+        role = roleEnum.wireValue,
         text = text,
         fieldFormat = fieldFormat.ifBlank { PromptBlock.DEFAULT_FIELD_FORMAT },
         rangeStart = rangeStartInput.trim().toIntOrNull() ?: block.rangeStart,
@@ -656,7 +729,7 @@ private fun PromptBlockDetailEditor(
                 .padding(top = pad.calculateTopPadding()),
             contentPadding = PaddingValues(bottom = 48.dp),
         ) {
-            item(key = "sec_base") { SectionHeader("블록 정보") }
+            item(key = "sec_base") { SectionHeader("블록 설정 · 역할") }
             item(key = "base_card") {
                 CardPanel {
                     OutlinedTextField(
@@ -667,13 +740,25 @@ private fun PromptBlockDetailEditor(
                         colors = presetFieldColors(),
                         modifier = Modifier.fillMaxWidth(),
                     )
-                    if (block.type == PromptBlockType.Text) {
-                        Text("역할 (Role)", style = MaterialTheme.typography.labelLarge, color = NamiColors.Sub)
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            listOf("system" to "system", "user" to "user", "assistant" to "assistant (프리필)").forEach { (r, lbl) ->
-                                SelectChip(label = lbl, selected = role == r, onClick = { role = r })
+                    if (block.type.supportsRole) {
+                        Text("역할 구분", style = MaterialTheme.typography.labelLarge, color = NamiColors.Sub)
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            listOf(
+                                PromptBlockRole.System to "시스템",
+                                PromptBlockRole.User to "유저",
+                                PromptBlockRole.Bot to "봇 (프리필)",
+                            ).forEach { (r, lbl) ->
+                                SelectChip(label = lbl, selected = roleEnum == r, onClick = { roleEnum = r })
                             }
                         }
+                        Text(
+                            text = roleEnum.description,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (roleEnum == PromptBlockRole.Bot) NamiColors.Accent else NamiColors.Sub,
+                        )
                     }
                     if (block.type == PromptBlockType.Chat) {
                         Text("챗 범위 (-1000 ~ end = 전체, 음수는 뒤에서부터)", style = MaterialTheme.typography.bodySmall, color = NamiColors.Sub)
@@ -706,9 +791,14 @@ private fun PromptBlockDetailEditor(
                             modifier = Modifier.fillMaxWidth(),
                         )
                         Text("대상 역할", style = MaterialTheme.typography.labelLarge, color = NamiColors.Sub)
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            listOf("all", "system", "user", "assistant").forEach { cr ->
-                                SelectChip(label = cr, selected = cacheRole == cr, onClick = { cacheRole = cr })
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf(
+                                "all" to "전체",
+                                "system" to "시스템",
+                                "user" to "유저",
+                                "assistant" to "봇",
+                            ).forEach { (cr, lbl) ->
+                                SelectChip(label = lbl, selected = cacheRole == cr, onClick = { cacheRole = cr })
                             }
                         }
                     }
@@ -730,9 +820,9 @@ private fun PromptBlockDetailEditor(
                 item(key = "sec_text") {
                     SectionHeader(
                         when (block.type) {
-                            PromptBlockType.OutputFormat -> "커스텀 출력 형식 (비워 두면 기본 출력 형식 사용)"
+                            PromptBlockType.OutputFormat -> "커스텀 출력 형식 (비워 두면 내장 프롬프트 출력 형식 사용)"
                             PromptBlockType.FieldData, PromptBlockType.FieldSchema, PromptBlockType.References -> "감싸는 글 ({{slot}} 위치에 내용 삽입)"
-                            else -> "프롬프트 본문"
+                            else -> if (roleEnum == PromptBlockRole.Bot) "봇 프리필 본문" else "프롬프트 본문"
                         },
                     )
                 }
@@ -740,7 +830,7 @@ private fun PromptBlockDetailEditor(
                     CardPanel {
                         if (block.type == PromptBlockType.OutputFormat && text.isBlank()) {
                             Text(
-                                text = "기본 출력 형식 미리보기:\n\n${PromptBlock.DEFAULT_OUTPUT_FORMAT}",
+                                text = "내장 프롬프트 기본 출력 형식 미리보기:\n\n$defaultOutputFormat",
                                 style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
                                 color = NamiColors.Sub,
                             )
@@ -749,6 +839,11 @@ private fun PromptBlockDetailEditor(
                             value = text,
                             onValueChange = { text = it },
                             minLines = 8,
+                            placeholder = {
+                                if (roleEnum == PromptBlockRole.Bot && block.type == PromptBlockType.Text) {
+                                    Text("예: {\"message\": \"")
+                                }
+                            },
                             textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
                             colors = presetFieldColors(),
                             modifier = Modifier.fillMaxWidth(),

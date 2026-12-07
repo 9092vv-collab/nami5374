@@ -94,7 +94,11 @@ class ApiConnectionClient(
         }
     }
 
-    suspend fun testModel(model: ModelConfig, provider: ProviderConfig): ConnectionCheckResult {
+    suspend fun testModel(
+        model: ModelConfig,
+        provider: ProviderConfig,
+        prompt: String = "Reply with the single word: OK",
+    ): ConnectionCheckResult {
         val start = System.currentTimeMillis()
         return try {
             if (!provider.isVertex) {
@@ -116,7 +120,7 @@ class ApiConnectionClient(
                                 put(
                                     "parts",
                                     buildJsonArray {
-                                        add(buildJsonObject { put("text", "Reply with the single word: OK") })
+                                        add(buildJsonObject { put("text", prompt.ifBlank { "Reply with the single word: OK" }) })
                                     },
                                 )
                             },

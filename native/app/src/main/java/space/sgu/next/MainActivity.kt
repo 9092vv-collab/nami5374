@@ -18,6 +18,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge(statusBarStyle = bars, navigationBarStyle = bars)
         super.onCreate(savedInstanceState)
 
+        PlatformBridge.isDesktop = false
         PlatformBridge.openBrowser = { url ->
             runCatching {
                 startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
@@ -31,5 +32,15 @@ class MainActivity : ComponentActivity() {
                 MainShell(container = container)
             }
         }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        AndroidKeepAlive.appVisible = true
+    }
+
+    override fun onStop() {
+        AndroidKeepAlive.appVisible = false
+        super.onStop()
     }
 }

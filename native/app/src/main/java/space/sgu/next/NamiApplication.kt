@@ -10,5 +10,6 @@ class NamiApplication : Application() {
         super.onCreate()
         container = AppContainer(filesDir)
         container.preloadReadOnly()
+        AndroidKeepAlive.bind(this, container.backgroundWorkRepository)
     }
 }

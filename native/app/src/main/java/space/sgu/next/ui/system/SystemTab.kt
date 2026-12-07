@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CollectionsBookmark
+import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.EditNote
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.SmartToy
@@ -20,6 +21,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.unit.dp
 import space.sgu.next.data.api.ApiCatalog
+import space.sgu.next.data.preset.BuiltinPromptsRepository
 import space.sgu.next.data.preset.PromptPresetRepository
 import space.sgu.next.data.reference.ReferenceRepository
 import space.sgu.next.data.style.ArtStyleRepository
@@ -32,20 +34,27 @@ import space.sgu.next.ui.theme.NamiColors
 @Composable
 fun SystemTab(
     promptPresetRepository: PromptPresetRepository,
+    builtinPromptsRepository: BuiltinPromptsRepository,
     artStyleRepository: ArtStyleRepository,
     referenceRepository: ReferenceRepository,
     onOpenPromptPresets: () -> Unit,
+    onOpenBuiltinPrompts: () -> Unit,
     onOpenRisuPresetEditor: () -> Unit,
     onOpenArtStyle: () -> Unit,
     onOpenReferences: () -> Unit,
 ) {
     val presetState by promptPresetRepository.state.collectAsState()
+    val builtinState by builtinPromptsRepository.state.collectAsState()
     val currentStyle by artStyleRepository.currentStyle.collectAsState()
     val styleLibrary by artStyleRepository.library.collectAsState()
     val refs by referenceRepository.state.collectAsState()
 
     val activePresetName = presetState.activePreset?.name ?: "기본"
     val presetSubtitle = "${presetState.presets.size}개 프리셋 · 기본: $activePresetName"
+
+    val modifiedBuiltins = builtinState.overriddenCount
+    val builtinSubtitle = "앱 기본 출력 형식 · 요약 · 이미지 규칙 문구" +
+        if (modifiedBuiltins > 0) " · ${modifiedBuiltins}개 수정됨" else ""
 
     val modelLabel = ApiCatalog.novelAiImageModels.firstOrNull { it.id == currentStyle.model }?.label
         ?: currentStyle.model
@@ -81,17 +90,27 @@ fun SystemTab(
             item(key = "row_prompt_presets") {
                 GroupedCardRow(
                     index = 0,
-                    total = 2,
+                    total = 3,
                     title = "프롬프트 프리셋",
                     subtitle = presetSubtitle,
                     icon = Icons.Outlined.SmartToy,
                     onClick = onOpenPromptPresets,
                 )
             }
-            item(key = "row_risu_editor") {
+            item(key = "row_builtin_prompts") {
                 GroupedCardRow(
                     index = 1,
-                    total = 2,
+                    total = 3,
+                    title = "내장 프롬프트",
+                    subtitle = builtinSubtitle,
+                    icon = Icons.Outlined.Description,
+                    onClick = onOpenBuiltinPrompts,
+                )
+            }
+            item(key = "row_risu_editor") {
+                GroupedCardRow(
+                    index = 2,
+                    total = 3,
                     title = "RisuAI 프리셋 편집기",
                     subtitle = ".risup · .risupreset · .json 열기 · 블록 편집 · 저장",
                     icon = Icons.Outlined.EditNote,

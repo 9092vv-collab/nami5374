@@ -176,6 +176,7 @@ fun ModelDetailScreen(
     modelId: String,
     apiRepository: ApiRepository,
     connectionClient: ApiConnectionClient,
+    testPrompt: () -> String = { "Reply with the single word: OK" },
     onBack: () -> Unit,
 ) {
     BackHandler(onBack = onBack)
@@ -449,7 +450,7 @@ fun ModelDetailScreen(
                             testing = true
                             testResult = null
                             scope.launch {
-                                testResult = connectionClient.testModel(model, p)
+                                testResult = connectionClient.testModel(model, p, testPrompt())
                                 testing = false
                             }
                         },

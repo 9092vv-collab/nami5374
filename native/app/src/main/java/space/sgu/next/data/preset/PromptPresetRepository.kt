@@ -210,11 +210,15 @@ class PromptPresetRepository(
             "command" -> "end"
             else -> (obj["rangeEnd"] as? JsonPrimitive)?.content ?: "end"
         }
+        val rawRole = when (rawType) {
+            "command" -> "user"
+            else -> obj.string("role").ifBlank { defaultRoleFor(normalizedType) }
+        }
         return PromptBlock(
             id = obj.string("id").ifBlank { newId("blk") },
             type = normalizedType,
             enabled = obj.boolean("enabled", default = true),
-            role = obj.string("role").ifBlank { "system" },
+            role = PromptBlockRole.fromWire(rawRole).wireValue,
             name = obj.string("name").ifBlank { normalizedType.label },
             text = obj.string("text"),
             fieldFormat = obj.string("fieldFormat").ifBlank { PromptBlock.DEFAULT_FIELD_FORMAT },
@@ -259,12 +263,21 @@ class PromptPresetRepository(
         private fun newId(prefix: String): String =
             "${prefix}_${System.currentTimeMillis().toString(36)}${Random.nextInt(1000, 9999).toString(36)}"
 
-        fun newBlockOf(type: PromptBlockType): PromptBlock = PromptBlock(
+        fun defaultRoleFor(type: PromptBlockType): String = when (type) {
+            PromptBlockType.FieldData, PromptBlockType.FieldSchema -> PromptBlockRole.User.wireValue
+            else -> PromptBlockRole.System.wireValue
+        }
+
+        fun newBlockOf(
+            type: PromptBlockType,
+            roleOverride: PromptBlockRole? = null,
+            nameOverride: String? = null,
+        ): PromptBlock = PromptBlock(
             id = newId("blk"),
             type = type,
             enabled = true,
-            role = "system",
-            name = type.label,
+            role = roleOverride?.wireValue ?: defaultRoleFor(type),
+            name = nameOverride ?: type.label,
             text = if (type.usesSlot) PromptBlock.SLOT else "",
         )
 
@@ -274,7 +287,7 @@ class PromptPresetRepository(
                 id = newId("blk"),
                 type = PromptBlockType.Text,
                 enabled = true,
-                role = "system",
+                role = PromptBlockRole.System.wireValue,
                 name = "메인 지시",
                 text = PromptBlock.DEFAULT_MAIN_INSTRUCTION,
             ),
@@ -282,7 +295,7 @@ class PromptPresetRepository(
                 id = newId("blk"),
                 type = PromptBlockType.References,
                 enabled = true,
-                role = "system",
+                role = PromptBlockRole.System.wireValue,
                 name = "참고 자료",
                 text = "## Reference materials\nUse the following materials as reference when writing.\n\n{{slot}}",
             ),
@@ -290,7 +303,7 @@ class PromptPresetRepository(
                 id = newId("blk"),
                 type = PromptBlockType.OutputFormat,
                 enabled = true,
-                role = "system",
+                role = PromptBlockRole.System.wireValue,
                 name = "출력 형식",
                 text = "",
             ),
@@ -298,7 +311,7 @@ class PromptPresetRepository(
                 id = "blk_cache_static",
                 type = PromptBlockType.CachePoint,
                 enabled = true,
-                role = "system",
+                role = PromptBlockRole.System.wireValue,
                 name = "고정 캐시",
                 text = "",
                 cacheDepth = 1,
@@ -308,7 +321,7 @@ class PromptPresetRepository(
                 id = newId("blk"),
                 type = PromptBlockType.Chat,
                 enabled = true,
-                role = "system",
+                role = PromptBlockRole.System.wireValue,
                 name = "과거 챗",
                 text = "",
                 rangeStart = 0,
@@ -318,7 +331,7 @@ class PromptPresetRepository(
                 id = newId("blk"),
                 type = PromptBlockType.CachePoint,
                 enabled = true,
-                role = "system",
+                role = PromptBlockRole.System.wireValue,
                 name = "캐시 포인트",
                 text = "",
                 cacheDepth = 1,
@@ -328,7 +341,7 @@ class PromptPresetRepository(
                 id = newId("blk"),
                 type = PromptBlockType.Chat,
                 enabled = true,
-                role = "system",
+                role = PromptBlockRole.System.wireValue,
                 name = "최근 챗",
                 text = "",
                 rangeStart = -10,
@@ -338,7 +351,7 @@ class PromptPresetRepository(
                 id = newId("blk"),
                 type = PromptBlockType.FieldData,
                 enabled = true,
-                role = "system",
+                role = PromptBlockRole.User.wireValue,
                 name = "캐릭터 데이터",
                 text = "## Current character data\nThe following fields are the character's current content. Fields not listed are hidden from you.\n\n{{slot}}",
             ),
@@ -346,7 +359,7 @@ class PromptPresetRepository(
                 id = newId("blk"),
                 type = PromptBlockType.FieldSchema,
                 enabled = true,
-                role = "system",
+                role = PromptBlockRole.User.wireValue,
                 name = "편집 가능 필드",
                 text = "## Editable fields\nYou may edit only these fields in this turn:\n\n{{slot}}",
             ),
@@ -354,7 +367,7 @@ class PromptPresetRepository(
                 id = newId("blk"),
                 type = PromptBlockType.Chat,
                 enabled = true,
-                role = "system",
+                role = PromptBlockRole.System.wireValue,
                 name = "Last Chat",
                 text = "",
                 rangeStart = -1,
@@ -364,10 +377,15 @@ class PromptPresetRepository(
 
         /**
          * Extracts the live display message while an LLM response is still streaming.
-         * Supports both `{"message": "..."}` JSON streaming and prose-before-JSON streaming.
+         * Supports both `{"message": "..."}` JSON streaming, prefill continuation, and prose-before-JSON streaming.
          */
-        fun extractStreamingMessage(partial: String): String {
-            val trimmed = partial.trimStart()
+        fun extractStreamingMessage(partial: String, prefill: String? = null): String {
+            val effective = if (!prefill.isNullOrBlank() && prefill.trimStart().startsWith("{") && !partial.trimStart().startsWith("{")) {
+                prefill.trimEnd() + partial
+            } else {
+                partial
+            }
+            val trimmed = effective.trimStart()
             if (trimmed.isEmpty()) return ""
             val msgMatch = Regex("\"message\"\\s*:\\s*\"").find(trimmed)
             if (msgMatch != null) {
@@ -405,10 +423,18 @@ class PromptPresetRepository(
          * Parses a completed main-processor output.
          * Handles:
          * 1) Pure SGU JSON: `{"message": "...", "edits": [...]}` or `{"open": {...}}`
-         * 2) Prose reply followed by a fenced/tagged/trailing `{"edits": [...]}` JSON object
-         * 3) Plain conversational reply with no JSON (`edits = []`)
+         * 2) Bot prefill continuation (`prefill + rawText` forming valid JSON)
+         * 3) Prose reply followed by a fenced/tagged/trailing `{"edits": [...]}` JSON object
+         * 4) Plain conversational reply with no JSON (`edits = []`)
          */
-        fun parseMainOutput(rawText: String): ParsedMainResponse {
+        fun parseMainOutput(rawText: String, prefill: String? = null): ParsedMainResponse {
+            val direct = parseMainOutputSingle(rawText)
+            if (direct.structured || prefill.isNullOrBlank()) return direct
+            val combined = parseMainOutputSingle(prefill.trimEnd() + rawText)
+            return if (combined.structured) combined else direct
+        }
+
+        private fun parseMainOutputSingle(rawText: String): ParsedMainResponse {
             val trimmed = rawText.trim()
             if (trimmed.isEmpty()) {
                 return ParsedMainResponse("", JsonArray(emptyList()), null, structured = false)

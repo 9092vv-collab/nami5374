@@ -8,9 +8,11 @@ import space.sgu.next.core.media.ThumbnailCache
 import space.sgu.next.core.storage.SecretVault
 import space.sgu.next.data.api.ApiConnectionClient
 import space.sgu.next.data.api.ApiRepository
+import space.sgu.next.data.background.BackgroundWorkRepository
 import space.sgu.next.data.backup.BackupRepository
 import space.sgu.next.data.character.CharacterRepository
 import space.sgu.next.data.drive.GoogleDriveService
+import space.sgu.next.data.preset.BuiltinPromptsRepository
 import space.sgu.next.data.preset.PromptPresetRepository
 import space.sgu.next.data.reference.ReferenceRepository
 import space.sgu.next.data.settings.SettingsRepository
@@ -32,6 +34,15 @@ class AppContainer(
     val settingsRepository: SettingsRepository = SettingsRepository(File(filesDir, "settings.json"))
     val promptPresetRepository: PromptPresetRepository = PromptPresetRepository(
         settingsRepository = settingsRepository,
+        scope = appScope,
+    )
+    val builtinPromptsRepository: BuiltinPromptsRepository = BuiltinPromptsRepository(
+        settingsRepository = settingsRepository,
+        scope = appScope,
+    )
+    val backgroundWorkRepository: BackgroundWorkRepository = BackgroundWorkRepository(
+        settingsRepository = settingsRepository,
+        secretVault = secretVault,
         scope = appScope,
     )
     val artStyleRepository: ArtStyleRepository = ArtStyleRepository(

@@ -123,6 +123,24 @@ object DesktopBack {
 }
 
 fun main() {
+    var notifyTray: ((String, String) -> Unit)? = null
+    space.sgu.next.core.platform.PlatformBridge.isDesktop = true
+    space.sgu.next.core.platform.PlatformBridge.isAppVisible = {
+        DesktopApp.visible && (DesktopApp.frame?.isActive == true)
+    }
+    space.sgu.next.core.platform.PlatformBridge.notifyWorkCompleted = { title, body ->
+        notifyTray?.invoke(title, body)
+        DesktopToast.show("$title · $body", true)
+    }
+    space.sgu.next.core.platform.PlatformBridge.hideHotkeyLabel = { DesktopHotkey.label() }
+    space.sgu.next.core.platform.PlatformBridge.setHideHotkey = { mods, vk -> DesktopHotkey.set(mods, vk) }
+    space.sgu.next.core.platform.PlatformBridge.toggleWindowVisible = { DesktopApp.toggle() }
+    space.sgu.next.core.platform.PlatformBridge.vkOfKeyEvent = { e ->
+        (e.nativeKeyEvent as? java.awt.event.KeyEvent)?.keyCode ?: 0
+    }
+    space.sgu.next.core.platform.PlatformBridge.keyNameOf = { vk ->
+        java.awt.event.KeyEvent.getKeyText(vk)
+    }
     space.sgu.next.core.platform.PlatformBridge.openBrowser = { url ->
         runCatching {
             val uri = java.net.URI(url)
@@ -186,7 +204,14 @@ fun main() {
 
     application {
         val state = rememberWindowState(width = 1280.dp, height = 860.dp)
+        val trayState = androidx.compose.ui.window.rememberTrayState()
+        notifyTray = { title, body ->
+            runCatching {
+                trayState.sendNotification(androidx.compose.ui.window.Notification(title, body))
+            }
+        }
         Tray(
+            state = trayState,
             icon = rememberVectorPainter(Icons.Filled.AutoAwesome),
             tooltip = "Nami next (${DesktopHotkey.label()})",
             onAction = { DesktopApp.toggle() },

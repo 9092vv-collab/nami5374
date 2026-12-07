@@ -1,5 +1,6 @@
 package space.sgu.next.core.platform
 
+import androidx.compose.ui.input.key.KeyEvent
 import java.io.File
 
 /**
@@ -7,6 +8,30 @@ import java.io.File
  * Keeps shared UI and data layers free of platform-specific APIs.
  */
 object PlatformBridge {
+    /** True when running on the Windows/Desktop JVM target. */
+    var isDesktop: Boolean = false
+
+    /** Returns true while the main window/activity is visible in the foreground. */
+    var isAppVisible: (() -> Boolean)? = null
+
+    /** Triggers an OS/tray notification when background work finishes while hidden. */
+    var notifyWorkCompleted: ((title: String, body: String) -> Unit)? = null
+
+    /** Desktop-only: current global hide/show hotkey label (e.g. "Ctrl+Alt+A"). */
+    var hideHotkeyLabel: (() -> String)? = null
+
+    /** Desktop-only: updates the global hide/show hotkey modifiers and virtual-key code. */
+    var setHideHotkey: ((mods: Int, vk: Int) -> Unit)? = null
+
+    /** Desktop-only: toggles window visibility (hide to system tray / restore). */
+    var toggleWindowVisible: (() -> Unit)? = null
+
+    /** Desktop-only: extracts Win32/AWT virtual-key code from a Compose KeyEvent. */
+    var vkOfKeyEvent: ((KeyEvent) -> Int)? = null
+
+    /** Desktop-only: human-readable key name for a virtual-key code. */
+    var keyNameOf: ((Int) -> String)? = null
+
     /** Opens an external URL in the system web browser. Returns true if launched. */
     var openBrowser: ((String) -> Boolean)? = null
 

@@ -39,6 +39,7 @@ import space.sgu.next.AppContainer
 import space.sgu.next.ui.characters.CharactersTab
 import space.sgu.next.ui.editor.CharacterEditorScreen
 import space.sgu.next.ui.references.ReferencesTab
+import space.sgu.next.ui.settings.BackgroundWorkScreen
 import space.sgu.next.ui.settings.DriveBackupScreen
 import space.sgu.next.ui.settings.ModelDetailScreen
 import space.sgu.next.ui.settings.ModelsScreen
@@ -47,6 +48,7 @@ import space.sgu.next.ui.settings.ProviderDetailScreen
 import space.sgu.next.ui.settings.ProvidersScreen
 import space.sgu.next.ui.settings.SettingsTab
 import space.sgu.next.ui.system.ArtStyleScreen
+import space.sgu.next.ui.system.BuiltinPromptsScreen
 import space.sgu.next.ui.system.PromptPresetBlocksScreen
 import space.sgu.next.ui.system.PromptPresetsScreen
 import space.sgu.next.ui.system.RisuPresetEditorScreen
@@ -67,9 +69,11 @@ private sealed interface AppRoute {
     data class CharacterEditor(val characterId: String) : AppRoute
     data object PromptPresets : AppRoute
     data class PromptPresetBlocks(val presetId: String) : AppRoute
+    data object BuiltinPrompts : AppRoute
     data object RisuPresetEditor : AppRoute
     data object ArtStyle : AppRoute
     data object References : AppRoute
+    data object BackgroundWork : AppRoute
     data object DriveBackup : AppRoute
     data object Processors : AppRoute
     data object Providers : AppRoute
@@ -125,6 +129,14 @@ fun MainShell(container: AppContainer) {
             PromptPresetBlocksScreen(
                 presetId = current.presetId,
                 repository = container.promptPresetRepository,
+                builtinPromptsRepository = container.builtinPromptsRepository,
+                onBack = ::pop,
+            )
+            return
+        }
+        is AppRoute.BuiltinPrompts -> {
+            BuiltinPromptsScreen(
+                repository = container.builtinPromptsRepository,
                 onBack = ::pop,
             )
             return
@@ -145,6 +157,13 @@ fun MainShell(container: AppContainer) {
         is AppRoute.References -> {
             ReferencesTab(
                 repository = container.referenceRepository,
+                onBack = ::pop,
+            )
+            return
+        }
+        is AppRoute.BackgroundWork -> {
+            BackgroundWorkScreen(
+                repository = container.backgroundWorkRepository,
                 onBack = ::pop,
             )
             return
@@ -198,6 +217,7 @@ fun MainShell(container: AppContainer) {
                 modelId = current.modelId,
                 apiRepository = container.apiRepository,
                 connectionClient = container.apiConnectionClient,
+                testPrompt = { container.builtinPromptsRepository.get("test.prompt") },
                 onBack = ::pop,
             )
             return
@@ -218,9 +238,11 @@ fun MainShell(container: AppContainer) {
             )
             MainTab.System -> SystemTab(
                 promptPresetRepository = container.promptPresetRepository,
+                builtinPromptsRepository = container.builtinPromptsRepository,
                 artStyleRepository = container.artStyleRepository,
                 referenceRepository = container.referenceRepository,
                 onOpenPromptPresets = { push(AppRoute.PromptPresets) },
+                onOpenBuiltinPrompts = { push(AppRoute.BuiltinPrompts) },
                 onOpenRisuPresetEditor = { push(AppRoute.RisuPresetEditor) },
                 onOpenArtStyle = { push(AppRoute.ArtStyle) },
                 onOpenReferences = { push(AppRoute.References) },
@@ -231,11 +253,13 @@ fun MainShell(container: AppContainer) {
                 referenceRepository = container.referenceRepository,
                 settingsRepository = container.settingsRepository,
                 apiRepository = container.apiRepository,
+                backgroundWorkRepository = container.backgroundWorkRepository,
                 secretVault = container.secretVault,
                 googleDriveService = container.googleDriveService,
                 onOpenProcessors = { push(AppRoute.Processors) },
                 onOpenProviders = { push(AppRoute.Providers) },
                 onOpenModels = { push(AppRoute.Models) },
+                onOpenBackgroundWork = { push(AppRoute.BackgroundWork) },
                 onOpenDriveBackup = { push(AppRoute.DriveBackup) },
             )
         }
