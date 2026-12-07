@@ -72,7 +72,9 @@ private sealed interface AppRoute {
     data object BuiltinPrompts : AppRoute
     data object RisuPresetEditor : AppRoute
     data object ArtStyle : AppRoute
+    data object CharBlockDefaults : AppRoute
     data object References : AppRoute
+    data object RequestLogs : AppRoute
     data object BackgroundWork : AppRoute
     data object DriveBackup : AppRoute
     data object Processors : AppRoute
@@ -113,6 +115,7 @@ fun MainShell(container: AppContainer) {
                 repository = container.characterRepository,
                 imageGenRepository = container.imageGenRepository,
                 imageTemplateRepository = container.imageTemplateRepository,
+                savedImageCharacterRepository = container.savedImageCharacterRepository,
                 artStyleRepository = container.artStyleRepository,
                 workshopRepository = container.workshopRepository,
                 apiRepository = container.apiRepository,
@@ -161,9 +164,24 @@ fun MainShell(container: AppContainer) {
             )
             return
         }
+        is AppRoute.CharBlockDefaults -> {
+            space.sgu.next.ui.system.CharBlockDefaultsScreen(
+                defaultsRepository = container.charBlockDefaultsRepository,
+                templateRepository = container.imageTemplateRepository,
+                onBack = ::pop,
+            )
+            return
+        }
         is AppRoute.References -> {
             ReferencesTab(
                 repository = container.referenceRepository,
+                onBack = ::pop,
+            )
+            return
+        }
+        is AppRoute.RequestLogs -> {
+            space.sgu.next.ui.settings.RequestLogsScreen(
+                repository = container.requestLogRepository,
                 onBack = ::pop,
             )
             return
@@ -252,6 +270,7 @@ fun MainShell(container: AppContainer) {
                 onOpenBuiltinPrompts = { push(AppRoute.BuiltinPrompts) },
                 onOpenRisuPresetEditor = { push(AppRoute.RisuPresetEditor) },
                 onOpenArtStyle = { push(AppRoute.ArtStyle) },
+                onOpenCharBlockDefaults = { push(AppRoute.CharBlockDefaults) },
                 onOpenReferences = { push(AppRoute.References) },
             )
             MainTab.Settings -> SettingsTab(
@@ -261,11 +280,13 @@ fun MainShell(container: AppContainer) {
                 settingsRepository = container.settingsRepository,
                 apiRepository = container.apiRepository,
                 backgroundWorkRepository = container.backgroundWorkRepository,
+                requestLogRepository = container.requestLogRepository,
                 secretVault = container.secretVault,
                 googleDriveService = container.googleDriveService,
                 onOpenProcessors = { push(AppRoute.Processors) },
                 onOpenProviders = { push(AppRoute.Providers) },
                 onOpenModels = { push(AppRoute.Models) },
+                onOpenRequestLogs = { push(AppRoute.RequestLogs) },
                 onOpenBackgroundWork = { push(AppRoute.BackgroundWork) },
                 onOpenDriveBackup = { push(AppRoute.DriveBackup) },
             )

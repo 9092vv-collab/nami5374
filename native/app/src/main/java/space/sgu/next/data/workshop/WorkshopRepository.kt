@@ -62,6 +62,7 @@ class WorkshopRepository(
     private val backgroundWorkRepository: BackgroundWorkRepository,
     private val vertexChatClient: VertexChatClient,
     private val scope: CoroutineScope,
+    private val requestLogRepository: RequestLogRepository? = null,
 ) {
     private val sessionFlows = ConcurrentHashMap<String, MutableStateFlow<WorkshopSession>>()
     private val liveFlows = ConcurrentHashMap<String, MutableStateFlow<WorkshopLiveState>>()
@@ -411,15 +412,31 @@ class WorkshopRepository(
                 )
             }
 
+            val callStart = System.currentTimeMillis()
+            val formattedReq = RequestLogRepository.formatMessagesPayload(msgs, model.name, provider.name, jsonMode)
+
             return try {
-                vertexChatClient.chat(
+                val res = vertexChatClient.chat(
                     provider = provider,
                     model = model,
                     messages = msgs,
                     jsonMode = jsonMode,
                     onDelta = ::onDelta,
                     onReasoning = ::onThought,
-                ) to prefill
+                )
+                val cName = characterRepository.state.value.items.firstOrNull { it.id == characterId }?.name ?: characterId
+                requestLogRepository?.append(
+                    RequestLogEntry(
+                        characterId = characterId,
+                        characterName = cName,
+                        modelName = model.name,
+                        providerName = provider.name,
+                        requestPayload = formattedReq,
+                        responseText = res.text,
+                        durationMs = System.currentTimeMillis() - callStart,
+                    ),
+                )
+                res to prefill
             } catch (e: VertexChatException) {
                 // Retry once if the model rejects ending on a bot prefill message
                 if (prefill != null && (e.statusCode == 400 || e.message.contains("prefill", ignoreCase = true))) {
@@ -427,17 +444,61 @@ class WorkshopRepository(
                     thoughtBuf.clear()
                     msgs = msgs + PromptMessage("user", builtinPromptsRepository.get("main.prefillContinue"))
                     prefill = null
-                    vertexChatClient.chat(
+                    val retryReq = RequestLogRepository.formatMessagesPayload(msgs, model.name, provider.name, assembled.hasOutputFormat)
+                    val res = vertexChatClient.chat(
                         provider = provider,
                         model = model,
                         messages = msgs,
                         jsonMode = assembled.hasOutputFormat,
                         onDelta = ::onDelta,
                         onReasoning = ::onThought,
-                    ) to null
+                    )
+                    val cName = characterRepository.state.value.items.firstOrNull { it.id == characterId }?.name ?: characterId
+                    requestLogRepository?.append(
+                        RequestLogEntry(
+                            characterId = characterId,
+                            characterName = cName,
+                            modelName = model.name,
+                            providerName = provider.name,
+                            requestPayload = retryReq,
+                            responseText = res.text,
+                            durationMs = System.currentTimeMillis() - callStart,
+                        ),
+                    )
+                    res to null
                 } else {
+                    val cName = characterRepository.state.value.items.firstOrNull { it.id == characterId }?.name ?: characterId
+                    requestLogRepository?.append(
+                        RequestLogEntry(
+                            characterId = characterId,
+                            characterName = cName,
+                            modelName = model.name,
+                            providerName = provider.name,
+                            requestPayload = formattedReq,
+                            responseText = rawBuf.toString(),
+                            error = e.message,
+                            durationMs = System.currentTimeMillis() - callStart,
+                        ),
+                    )
                     throw e
                 }
+            } catch (t: Throwable) {
+                if (t !is CancellationException) {
+                    val cName = characterRepository.state.value.items.firstOrNull { it.id == characterId }?.name ?: characterId
+                    requestLogRepository?.append(
+                        RequestLogEntry(
+                            characterId = characterId,
+                            characterName = cName,
+                            modelName = model.name,
+                            providerName = provider.name,
+                            requestPayload = formattedReq,
+                            responseText = rawBuf.toString(),
+                            error = t.message ?: t.javaClass.simpleName,
+                            durationMs = System.currentTimeMillis() - callStart,
+                        ),
+                    )
+                }
+                throw t
             }
         }
 
@@ -519,7 +580,7 @@ class WorkshopRepository(
     ): List<WorkshopAppliedEdit> {
         if (editsJson.isEmpty()) return emptyList()
         val applied = mutableListOf<WorkshopAppliedEdit>()
-        val cardEdits = mutableListOf<Pair<String, kotlinx.serialization.json.JsonElement?>>()
+        val cardEdits = mutableListOf<Triple<String, String, JsonObject>>()
         val snapshots = mutableMapOf<String, kotlinx.serialization.json.JsonElement>()
 
         for (el in editsJson) {
@@ -541,27 +602,35 @@ class WorkshopRepository(
                     applied.add(WorkshopAppliedEdit(field = field, op = op, summary = summary))
                 }
             } else {
-                cardEdits.add(field to obj["value"])
+                cardEdits.add(Triple(field, op, obj))
             }
         }
 
         if (cardEdits.isNotEmpty()) {
             characterRepository.updateCardData(characterId) { initialData ->
                 var cur = initialData
-                for ((field, value) in cardEdits) {
+                for ((field, op, obj) in cardEdits) {
                     if (field !in snapshots) {
                         snapshots[field] = CardWorkshopBridge.snapshotDataField(cur, field)
                     }
-                    cur = CardWorkshopBridge.applyDataEdit(cur, field, value)
+                    cur = CardWorkshopBridge.applyDataEdit(cur, field, obj["value"], op, obj)
                 }
                 cur
             }
-            for ((field, _) in cardEdits) {
+            for ((field, op, _) in cardEdits) {
+                val opLabel = when (op.lowercase()) {
+                    "patch" -> "부분 수정"
+                    "append" -> "내용 추가"
+                    "add" -> "항목 추가"
+                    "update" -> "항목 수정"
+                    "remove" -> "항목 삭제"
+                    else -> "덮어쓰기"
+                }
                 applied.add(
                     WorkshopAppliedEdit(
                         field = field,
-                        op = "set",
-                        summary = "${WorkshopFields.labelOf(field)} 덮어쓰기",
+                        op = op,
+                        summary = "${WorkshopFields.labelOf(field)} $opLabel",
                         beforeCardSnapshot = snapshots[field],
                     ),
                 )

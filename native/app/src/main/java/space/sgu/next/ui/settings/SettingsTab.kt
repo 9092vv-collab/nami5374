@@ -52,11 +52,13 @@ fun SettingsTab(
     settingsRepository: SettingsRepository,
     apiRepository: ApiRepository,
     backgroundWorkRepository: BackgroundWorkRepository,
+    requestLogRepository: space.sgu.next.data.workshop.RequestLogRepository,
     secretVault: SecretVault,
     googleDriveService: GoogleDriveService,
     onOpenProcessors: () -> Unit,
     onOpenProviders: () -> Unit,
     onOpenModels: () -> Unit,
+    onOpenRequestLogs: () -> Unit,
     onOpenBackgroundWork: () -> Unit,
     onOpenDriveBackup: () -> Unit,
 ) {
@@ -66,6 +68,7 @@ fun SettingsTab(
     val api by apiRepository.state.collectAsState()
     val bgSettings by backgroundWorkRepository.settings.collectAsState()
     val activeJobs by backgroundWorkRepository.activeJobs.collectAsState()
+    val requestLogs by requestLogRepository.entries.collectAsState()
     val driveState by googleDriveService.state.collectAsState()
     val secretCount by produceState<Int?>(initialValue = null, key1 = secretVault, key2 = settings) {
         value = secretVault.count()
@@ -112,7 +115,7 @@ fun SettingsTab(
             item(key = "row_processors") {
                 GroupedCardRow(
                     index = 0,
-                    total = 3,
+                    total = 4,
                     title = "프로세서 배정",
                     subtitle = "메인 $mainModelName · $fallbackLabel",
                     icon = Icons.Outlined.Tune,
@@ -122,7 +125,7 @@ fun SettingsTab(
             item(key = "row_providers") {
                 GroupedCardRow(
                     index = 1,
-                    total = 3,
+                    total = 4,
                     title = "프로바이더",
                     subtitle = providerSummary,
                     icon = Icons.Outlined.Key,
@@ -132,11 +135,21 @@ fun SettingsTab(
             item(key = "row_models") {
                 GroupedCardRow(
                     index = 2,
-                    total = 3,
+                    total = 4,
                     title = "모델",
                     subtitle = "등록된 모델 ${api.models.size}개",
                     icon = Icons.Outlined.Memory,
                     onClick = onOpenModels,
+                )
+            }
+            item(key = "row_request_logs") {
+                GroupedCardRow(
+                    index = 3,
+                    total = 4,
+                    title = "요청 기록",
+                    subtitle = "최근 AI 요청 전체 · 응답 로그 (${requestLogs.size}건)",
+                    icon = Icons.Outlined.CollectionsBookmark,
+                    onClick = onOpenRequestLogs,
                 )
             }
 

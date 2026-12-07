@@ -41,6 +41,7 @@ fun SystemTab(
     onOpenBuiltinPrompts: () -> Unit,
     onOpenRisuPresetEditor: () -> Unit,
     onOpenArtStyle: () -> Unit,
+    onOpenCharBlockDefaults: () -> Unit,
     onOpenReferences: () -> Unit,
 ) {
     val presetState by promptPresetRepository.state.collectAsState()
@@ -122,17 +123,27 @@ fun SystemTab(
             item(key = "row_style") {
                 GroupedCardRow(
                     index = 0,
-                    total = 2,
+                    total = 3,
                     title = "그림체 설정",
                     subtitle = styleSubtitle,
                     icon = Icons.Outlined.Palette,
                     onClick = onOpenArtStyle,
                 )
             }
-            item(key = "row_refs") {
+            item(key = "row_char_block_defaults") {
                 GroupedCardRow(
                     index = 1,
-                    total = 2,
+                    total = 3,
+                    title = "캐릭터 기본 블럭 세팅",
+                    subtitle = "성별 기본 태그블록 양식 수정 · 프리셋 자동 적용",
+                    icon = Icons.Outlined.EditNote,
+                    onClick = onOpenCharBlockDefaults,
+                )
+            }
+            item(key = "row_refs") {
+                GroupedCardRow(
+                    index = 2,
+                    total = 3,
                     title = "참고자료",
                     subtitle = refSubtitle,
                     icon = Icons.Outlined.CollectionsBookmark,

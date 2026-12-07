@@ -130,6 +130,7 @@ fun FullscreenImageDialog(
     caption: String? = null,
     onDismiss: () -> Unit,
 ) {
+    BackHandler { onDismiss() }
     val bmp = rememberDiskImageBitmap(file)
     Dialog(
         onDismissRequest = onDismiss,
@@ -310,10 +311,16 @@ fun ImagePresetsScreen(
         return
     }
 
-    if (selectionMode) {
+    if (selectionMode || showDeleteModeDialog || showAddPresetDialog) {
         BackHandler {
-            selectionMode = false
-            selectedIds = emptySet()
+            when {
+                showDeleteModeDialog -> showDeleteModeDialog = false
+                showAddPresetDialog -> showAddPresetDialog = false
+                selectionMode -> {
+                    selectionMode = false
+                    selectedIds = emptySet()
+                }
+            }
         }
     }
 
@@ -868,6 +875,17 @@ private fun PresetDetailEditor(
     var replacingSlot by remember { mutableStateOf<ImagePresetSlot?>(null) }
     var showAddSlotDialog by remember { mutableStateOf(false) }
     var showEditMetaDialog by remember { mutableStateOf(false) }
+
+    if (zoomedFile != null || replacingSlot != null || showAddSlotDialog || showEditMetaDialog) {
+        BackHandler {
+            when {
+                zoomedFile != null -> zoomedFile = null
+                replacingSlot != null -> replacingSlot = null
+                showAddSlotDialog -> showAddSlotDialog = false
+                showEditMetaDialog -> showEditMetaDialog = false
+            }
+        }
+    }
 
     var assetPrompt by remember(preset.id, preset.assetPrompt) { mutableStateOf(preset.assetPrompt) }
     var assetNegative by remember(preset.id, preset.assetNegative) { mutableStateOf(preset.assetNegative) }

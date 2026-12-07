@@ -233,4 +233,102 @@ class ImageGenRepositoryTest {
         assertFalse(repo.load("c777").presets.any { it.id == pid2 })
         assertTrue(imgFile.exists()) // unrelated file untouched
     }
+
+    @Test
+    fun defaultBlocksFolderExclusivityPinnedTemplateAndNamiEditPatchWork() = runTest {
+        val root = tempFolder.newFolder("chars_v3")
+        File(root, "c888").mkdirs()
+        val repo = ImageGenRepository(root)
+
+        val g1 = repo.addCharacter("c888", "하나", ImageGender.Girl)
+        val g2 = repo.addCharacter("c888", "둘", ImageGender.Girl)
+        val char1 = repo.load("c888").characters.first { it.id == g1 }
+        val paths = char1.blocks.map { it.path }
+        assertTrue("가슴" in paths)
+        assertTrue("기본의상/상반신" in paths)
+        assertTrue("기본의상/하반신" in paths)
+
+        // Single-active-folder rule: adding & enabling a second folder disables 기본의상
+        repo.addBlock("c888", g1, "교복", ImageBlockType.Folder)
+        // Toggle 교복 off then on -> 기본의상 must be turned off
+        repo.toggleBlock("c888", g1, "교복")
+        repo.toggleBlock("c888", g1, "교복")
+        val afterFolder = repo.load("c888").characters.first { it.id == g1 }
+        assertTrue(afterFolder.findBlockByPath("교복")!!.enabled)
+        assertFalse(afterFolder.findBlockByPath("기본의상")!!.enabled)
+
+        // Clothed <-> Undressed mutual exclusion in toggleBlock
+        repo.toggleBlock("c888", g1, "상반신(탈의)")
+        val afterUndress = repo.load("c888").characters.first { it.id == g1 }
+        assertTrue(afterUndress.findBlockByPath("상반신(탈의)")!!.enabled)
+        assertFalse(afterUndress.findBlockByPath("기본의상/상반신")!!.enabled)
+
+        // Pinned-only applyTemplate: only g2 is pinned -> template slot gets g2 (not unpinned g1)
+        repo.togglePin("c888", g2)
+        val tpl = space.sgu.next.data.image.SavedImageTemplate(
+            id = "t1",
+            name = "테스트템플릿",
+            presetCount = 1,
+            favorite = false,
+            isBuiltIn = false,
+            data = buildJsonObject {
+                put("characters", JsonArray(listOf(buildJsonObject {
+                    put("id", "tc1")
+                    put("gender", "girl")
+                    put("blocks", JsonArray(emptyList()))
+                })))
+                put("presets", JsonArray(listOf(buildJsonObject {
+                    put("name", "미소")
+                    put("chars", JsonArray(listOf(buildJsonObject {
+                        put("characterId", "tc1")
+                        put("gender", "girl")
+                        put("blocks", JsonArray(listOf(JsonPrimitive("얼굴"))))
+                    })))
+                })))
+            },
+        )
+        repo.applyTemplate("c888", tpl)
+        val slotCharId = repo.load("c888").presets.first().chars.first().characterId
+        assertEquals(g2, slotCharId)
+
+        // Saved character add + overwrite
+        val saved = space.sgu.next.data.image.SavedImageCharacter(
+            id = "sc1",
+            name = "저장캐",
+            gender = ImageGender.Girl,
+            blocks = listOf(space.sgu.next.data.image.ImageTagBlock("커스텀블록", text = "red eyes")),
+        )
+        val addedId = repo.addCharacterFromSaved("c888", saved)
+        assertEquals("red eyes", repo.load("c888").characters.first { it.id == addedId }.findBlockByPath("커스텀블록")?.text)
+        repo.overwriteCharacterFromSaved("c888", g1, saved)
+        assertEquals(1, repo.load("c888").characters.first { it.id == g1 }.blocks.size)
+
+        // <nami_edit> unescaped multiline partial patch parsing & CardWorkshopBridge application
+        val rawAiReply = """
+            외형 부분만 깔끔하게 수정했어요!
+            <nami_edit field="description" op="patch">
+            <old>
+            eyes: blue
+            </old>
+            <new>
+            eyes: "emerald green"
+            hair: silver
+            </new>
+            </nami_edit>
+        """.trimIndent()
+        val parsed = space.sgu.next.data.preset.PromptPresetRepository.parseMainOutput(rawAiReply)
+        assertTrue(parsed.structured)
+        assertEquals("외형 부분만 깔끔하게 수정했어요!", parsed.message)
+        assertEquals(1, parsed.editsJson.size)
+        val editObj = parsed.editsJson[0] as JsonObject
+        val initialData = buildJsonObject { put("description", "name: Nami\neyes: blue\nage: 20") }
+        val patchedData = space.sgu.next.data.workshop.CardWorkshopBridge.applyDataEdit(
+            data = initialData,
+            fieldId = "description",
+            value = editObj["value"],
+            op = editObj.string("op"),
+            editObj = editObj,
+        )
+        assertEquals("name: Nami\neyes: \"emerald green\"\nhair: silver\nage: 20", patchedData.string("description"))
+    }
 }

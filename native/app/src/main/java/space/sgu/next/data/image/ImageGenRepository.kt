@@ -168,16 +168,102 @@ class ImageGenRepository(
         }
     }
 
+    /**
+     * Toggles a tag block or folder on a character:
+     * - Only one folder can be active at a time (enabling a folder disables all other folders).
+     * - Enabling a child block inside a folder activates its parent folder and disables other folders.
+     * - Clothed top/bottom (`기본의상`, `폴더/상반신`, `폴더/하반신`, `폴더/상의`, `폴더/하의`) and undressed
+     *   (`상반신(탈의)`, `하반신(탈의)`) cannot be active at the same time.
+     */
     suspend fun toggleBlock(characterId: String, imageCharId: String, blockPath: String) {
         val target = ImageGenNames.normalizePath(blockPath)
         mutate(characterId) { doc ->
             doc.copy(
                 characters = doc.characters.map { c ->
-                    if (c.id != imageCharId) c
+                    if (c.id != imageCharId) return@map c
+                    val clicked = c.blocks.firstOrNull { it.normalizedPath == target } ?: return@map c
+                    val turningOn = !clicked.enabled
+                    val clickedFolderNorm = clicked.folder?.let(ImageGenNames::normalize)
+
+                    val nextBlocks = c.blocks.map { b ->
+                        if (b.normalizedPath == target) {
+                            return@map b.copy(enabled = turningOn)
+                        }
+                        if (!turningOn) return@map b
+
+                        var nextEnabled = b.enabled
+                        // 1. Single active folder rule
+                        if (clicked.isFolder && b.isFolder) {
+                            nextEnabled = false
+                        } else if (clickedFolderNorm != null && b.isFolder) {
+                            nextEnabled = ImageGenNames.normalize(b.name) == clickedFolderNorm
+                        }
+
+                        // 2. Clothed <-> Undressed mutual exclusion
+                        val clickedIsBasicOutfitFolder = clicked.isFolder && ImageGenNames.normalize(clicked.name) == "기본의상"
+                        if (clickedIsBasicOutfitFolder && (isUndressedTop(b.path) || isUndressedBottom(b.path))) {
+                            nextEnabled = false
+                        }
+                        if (isClothedTop(clicked.path) && isUndressedTop(b.path)) {
+                            nextEnabled = false
+                        }
+                        if (isClothedBottom(clicked.path) && isUndressedBottom(b.path)) {
+                            nextEnabled = false
+                        }
+                        if (isUndressedTop(clicked.path) && isClothedTop(b.path)) {
+                            nextEnabled = false
+                        }
+                        if (isUndressedBottom(clicked.path) && isClothedBottom(b.path)) {
+                            nextEnabled = false
+                        }
+
+                        if (nextEnabled != b.enabled) b.copy(enabled = nextEnabled) else b
+                    }
+                    c.copy(blocks = nextBlocks)
+                },
+            )
+        }
+    }
+
+    /** Appends a new character from a saved character template after existing characters. */
+    suspend fun addCharacterFromSaved(characterId: String, saved: SavedImageCharacter): String {
+        var createdId = ""
+        mutate(characterId) { doc ->
+            val newId = CardFields.shortId("c", doc.characters.map { it.id })
+            createdId = newId
+            val created = ImageCharacter(
+                id = newId,
+                name = saved.name.ifBlank { "캐릭터 ${doc.characters.size + 1}" },
+                gender = saved.gender,
+                pinned = false,
+                outfit = "기본의상",
+                freePrompt = saved.freePrompt,
+                freeNegative = saved.freeNegative,
+                blocks = saved.blocks.map { it.copy() },
+            )
+            doc.copy(
+                characters = doc.characters + created,
+                selectedCharacterId = created.id,
+            )
+        }
+        return createdId
+    }
+
+    /** Overwrites an existing character's tag blocks/folders completely with [saved] (ignoring existing tags). */
+    suspend fun overwriteCharacterFromSaved(
+        characterId: String,
+        targetImageCharId: String,
+        saved: SavedImageCharacter,
+    ) {
+        mutate(characterId) { doc ->
+            doc.copy(
+                characters = doc.characters.map { c ->
+                    if (c.id != targetImageCharId) c
                     else c.copy(
-                        blocks = c.blocks.map { b ->
-                            if (b.normalizedPath == target) b.copy(enabled = !b.enabled) else b
-                        },
+                        gender = saved.gender,
+                        blocks = saved.blocks.map { it.copy() },
+                        freePrompt = saved.freePrompt.ifBlank { c.freePrompt },
+                        freeNegative = saved.freeNegative.ifBlank { c.freeNegative },
                     )
                 },
             )
@@ -775,8 +861,8 @@ class ImageGenRepository(
                 doc.characters
             }
 
-            val girls = workingChars.filter { it.gender == ImageGender.Girl }
-            val boys = workingChars.filter { it.gender == ImageGender.Boy }
+            val girls = workingChars.filter { it.pinned && it.gender == ImageGender.Girl }
+            val boys = workingChars.filter { it.pinned && it.gender == ImageGender.Boy }
             val takenPresetIds = mutableSetOf<String>()
             val takenSlotIds = mutableSetOf<String>()
 

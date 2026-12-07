@@ -113,6 +113,7 @@ fun CharacterEditorScreen(
     repository: CharacterRepository,
     imageGenRepository: space.sgu.next.data.image.ImageGenRepository,
     imageTemplateRepository: space.sgu.next.data.image.ImageTemplateRepository,
+    savedImageCharacterRepository: space.sgu.next.data.image.SavedImageCharacterRepository,
     artStyleRepository: space.sgu.next.data.style.ArtStyleRepository,
     workshopRepository: space.sgu.next.data.workshop.WorkshopRepository,
     apiRepository: space.sgu.next.data.api.ApiRepository,
@@ -234,6 +235,9 @@ fun CharacterEditorScreen(
 
     fun handleBack() {
         when {
+            showIconPicker -> showIconPicker = false
+            showMoveFolder -> showMoveFolder = false
+            showDeleteConfirm -> showDeleteConfirm = false
             showScriptEtc -> showScriptEtc = false
             selectedTabIndex != EditorTab.Workshop.ordinal -> selectedTabIndex = EditorTab.Workshop.ordinal
             else -> onBack()
@@ -322,6 +326,7 @@ fun CharacterEditorScreen(
                         characterId = characterId,
                         repository = imageGenRepository,
                         templateRepository = imageTemplateRepository,
+                        savedCharacterRepository = savedImageCharacterRepository,
                         artStyleRepository = artStyleRepository,
                     )
 

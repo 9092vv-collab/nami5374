@@ -13,6 +13,8 @@ import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.put
 import space.sgu.next.core.storage.JsonCodec
+import space.sgu.next.core.storage.string
+import space.sgu.next.core.storage.stringOrNull
 import space.sgu.next.data.character.CardCodec
 import space.sgu.next.data.character.CardFields
 import space.sgu.next.data.image.ImageGenDocument
@@ -171,19 +173,54 @@ object CardWorkshopBridge {
     }
 
     /**
-     * Applies a full-field overwrite (`op = "set"`) edit directly to `card.data`.
+     * Applies a card edit (`set`, `patch`, `append`, `add`, `update`, `remove`) directly to `card.data`.
      */
-    fun applyDataEdit(data: JsonObject, fieldId: String, value: JsonElement?): JsonObject {
+    fun applyDataEdit(
+        data: JsonObject,
+        fieldId: String,
+        value: JsonElement?,
+        op: String = "set",
+        editObj: JsonObject? = null,
+    ): JsonObject {
         val spec = WorkshopFields.byId[fieldId] ?: return data
+        val normOp = op.trim().lowercase().ifEmpty { "set" }
         return when (spec.kind) {
             "text", "longtext" -> {
                 val path = simplePaths[fieldId] ?: return data
-                val text = when (value) {
-                    null, is JsonNull -> ""
-                    is JsonPrimitive -> value.contentOrNull ?: ""
-                    else -> JsonCodec.encode(value)
+                val current = CardCodec.getString(data, path)
+                when (normOp) {
+                    "patch" -> {
+                        val patchObj = (value as? JsonObject) ?: editObj
+                        val oldStr = patchObj?.string("old") ?: ""
+                        val newStr = patchObj?.string("new") ?: ""
+                        if (oldStr.isEmpty()) return data
+                        val updated = when {
+                            oldStr in current -> current.replaceFirst(oldStr, newStr)
+                            oldStr.replace("\r\n", "\n") in current.replace("\r\n", "\n") ->
+                                current.replace("\r\n", "\n").replaceFirst(oldStr.replace("\r\n", "\n"), newStr)
+                            else -> return data
+                        }
+                        CardCodec.setAt(data, path, JsonPrimitive(updated))
+                    }
+                    "append" -> {
+                        val addition = when (value) {
+                            null, is JsonNull -> editObj?.string("new").orEmpty()
+                            is JsonPrimitive -> value.contentOrNull ?: ""
+                            else -> JsonCodec.encode(value)
+                        }
+                        if (addition.isEmpty()) return data
+                        val combined = if (current.isBlank()) addition else "$current\n$addition"
+                        CardCodec.setAt(data, path, JsonPrimitive(combined))
+                    }
+                    else -> {
+                        val text = when (value) {
+                            null, is JsonNull -> ""
+                            is JsonPrimitive -> value.contentOrNull ?: ""
+                            else -> JsonCodec.encode(value)
+                        }
+                        CardCodec.setAt(data, path, JsonPrimitive(text))
+                    }
                 }
-                CardCodec.setAt(data, path, JsonPrimitive(text))
             }
             "toggle" -> {
                 val path = simplePaths[fieldId] ?: return data
@@ -193,28 +230,85 @@ object CardWorkshopBridge {
                 CardCodec.setAt(data, path, JsonPrimitive(flag))
             }
             "textList" -> {
-                val arr = (value as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull } ?: emptyList()
-                CardFields.setAlternateGreetings(data, arr)
+                val existing = CardFields.alternateGreetings(data).toMutableList()
+                when (normOp) {
+                    "add" -> {
+                        val text = (value as? JsonPrimitive)?.contentOrNull ?: return data
+                        existing.add(text)
+                        CardFields.setAlternateGreetings(data, existing)
+                    }
+                    "update" -> {
+                        val idx = (editObj?.get("index") as? JsonPrimitive)?.intOrNull ?: return data
+                        val text = (value as? JsonPrimitive)?.contentOrNull ?: return data
+                        if (idx in existing.indices) existing[idx] = text
+                        CardFields.setAlternateGreetings(data, existing)
+                    }
+                    "remove" -> {
+                        val idx = (editObj?.get("index") as? JsonPrimitive)?.intOrNull ?: return data
+                        if (idx in existing.indices) existing.removeAt(idx)
+                        CardFields.setAlternateGreetings(data, existing)
+                    }
+                    else -> {
+                        val arr = (value as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull } ?: emptyList()
+                        CardFields.setAlternateGreetings(data, arr)
+                    }
+                }
             }
             "lorebook" -> {
-                val list = (value as? JsonArray)?.mapNotNull { it as? JsonObject }.orEmpty().map { e ->
+                fun buildEntryFrom(e: JsonObject, base: JsonObject? = null): JsonObject {
                     val isFolder = CardFields.str(e, "mode") == "folder"
-                    val base = if (isFolder) CardFields.newLoreFolder(CardFields.str(e, "comment")) else CardFields.newLoreEntry()
-                    CardFields.buildLoreEntry(
-                        base = base,
-                        name = CardFields.str(e, "comment"),
-                        keys = CardFields.str(e, "key"),
-                        secondKeys = CardFields.str(e, "secondKey"),
-                        folderKey = CardFields.str(e, "folder").ifBlank { null },
-                        alwaysActive = CardFields.bool(e, "alwaysActive"),
-                        selective = CardFields.bool(e, "selective"),
-                        useRegex = CardFields.bool(e, "useRegex"),
-                        caseSensitive = CardFields.bool(e, "caseSensitive"),
-                        insertOrder = (e["insertOrder"] as? JsonPrimitive)?.intOrNull ?: 100,
-                        content = CardFields.str(e, "content"),
+                    val origin = base ?: if (isFolder) CardFields.newLoreFolder(CardFields.str(e, "comment")) else CardFields.newLoreEntry()
+                    return CardFields.buildLoreEntry(
+                        base = origin,
+                        name = if ("comment" in e) CardFields.str(e, "comment") else CardFields.str(origin, "comment"),
+                        keys = if ("key" in e) CardFields.str(e, "key") else CardFields.str(origin, "key"),
+                        secondKeys = if ("secondKey" in e) CardFields.str(e, "secondKey") else CardFields.str(origin, "secondkey"),
+                        folderKey = if ("folder" in e) CardFields.str(e, "folder").ifBlank { null } else CardFields.str(origin, "folder").ifBlank { null },
+                        alwaysActive = if ("alwaysActive" in e) CardFields.bool(e, "alwaysActive") else CardFields.bool(origin, "alwaysActive"),
+                        selective = if ("selective" in e) CardFields.bool(e, "selective") else CardFields.bool(origin, "selective"),
+                        useRegex = if ("useRegex" in e) CardFields.bool(e, "useRegex") else CardFields.bool(origin, "useRegex"),
+                        caseSensitive = if ("caseSensitive" in e) CardFields.bool(e, "caseSensitive") else CardFields.bool(origin, "caseSensitive"),
+                        insertOrder = (e["insertOrder"] as? JsonPrimitive)?.intOrNull
+                            ?: (origin["insertorder"] as? JsonPrimitive)?.intOrNull ?: 100,
+                        content = if ("content" in e) CardFields.str(e, "content") else CardFields.str(origin, "content"),
                     )
                 }
-                CardCodec.setAt(data, CardFields.LORE_ENTRIES, JsonArray(CardFields.syncLoreFolders(list)))
+
+                val existing = CardFields.loreEntries(data).toMutableList()
+                val targetId = editObj?.stringOrNull("id")?.takeIf(String::isNotBlank)
+                when (normOp) {
+                    "add" -> {
+                        val e = value as? JsonObject ?: return data
+                        existing.add(buildEntryFrom(e))
+                        CardCodec.setAt(data, CardFields.LORE_ENTRIES, JsonArray(CardFields.syncLoreFolders(existing)))
+                    }
+                    "update" -> {
+                        val e = value as? JsonObject ?: return data
+                        val idx = existing.indexOfFirst { cur ->
+                            val curKey = CardFields.str(cur, "key")
+                            val curComment = CardFields.str(cur, "comment")
+                            val curId = CardFields.str(cur, "id")
+                            targetId != null && (curId == targetId || curComment == targetId || curKey == targetId)
+                        }
+                        if (idx >= 0) {
+                            existing[idx] = buildEntryFrom(e, existing[idx])
+                            CardCodec.setAt(data, CardFields.LORE_ENTRIES, JsonArray(CardFields.syncLoreFolders(existing)))
+                        } else data
+                    }
+                    "remove" -> {
+                        val idx = existing.indexOfFirst { cur ->
+                            targetId != null && (CardFields.str(cur, "id") == targetId || CardFields.str(cur, "comment") == targetId)
+                        }
+                        if (idx >= 0) {
+                            existing.removeAt(idx)
+                            CardCodec.setAt(data, CardFields.LORE_ENTRIES, JsonArray(CardFields.syncLoreFolders(existing)))
+                        } else data
+                    }
+                    else -> {
+                        val list = (value as? JsonArray)?.mapNotNull { it as? JsonObject }.orEmpty().map { buildEntryFrom(it) }
+                        CardCodec.setAt(data, CardFields.LORE_ENTRIES, JsonArray(CardFields.syncLoreFolders(list)))
+                    }
+                }
             }
             "loreSettings" -> {
                 val o = value as? JsonObject ?: return data

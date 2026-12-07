@@ -135,13 +135,34 @@ data class PromptBlock(
 
         const val DEFAULT_OUTPUT_FORMAT =
             "## Output format\n" +
-                "Respond with ONE JSON object and nothing else (no markdown fences, no prose outside the JSON):\n" +
-                "{\"message\": \"<brief summary for the user>\", \"edits\": [ {\"field\": \"<field id>\", \"op\": \"set\", \"value\": <complete new value>} ]}\n" +
+                "Write your brief reply for the user naturally, then append edits using EITHER raw unescaped <nami_edit> blocks (recommended for long text & partial edits — no JSON escaping of newlines or quotes needed!) OR a JSON object.\n\n" +
+                "### Option A (Recommended for text/longtext & partial edits — NO JSON escaping needed):\n" +
+                "Partial replace (only the changed part!):\n" +
+                "<nami_edit field=\"description\" op=\"patch\">\n" +
+                "<old>\n" +
+                "exact existing text to replace\n" +
+                "</old>\n" +
+                "<new>\n" +
+                "replacement text (raw multiline, quotes \"\" allowed as-is)\n" +
+                "</new>\n" +
+                "</nami_edit>\n\n" +
+                "Append or full overwrite:\n" +
+                "<nami_edit field=\"description\" op=\"append\">\n" +
+                "text to append\n" +
+                "</nami_edit>\n" +
+                "<nami_edit field=\"firstMessage\" op=\"set\">\n" +
+                "full new text (raw multiline)\n" +
+                "</nami_edit>\n\n" +
+                "### Option B (JSON — good for structured fields like lorebook, genCharacters, genTemplate):\n" +
+                "```json\n" +
+                "{\"message\": \"<brief summary>\", \"edits\": [ {\"field\": \"<field id>\", \"op\": \"patch|set|append|add|update|remove\", ...} ]}\n" +
+                "```\n" +
                 "Rules:\n" +
                 "- Use only field ids listed under \"Editable fields\". Edits for other fields are discarded.\n" +
-                "- Overwrite the target field with the complete new value (\"op\": \"set\"). Preserve formatting ({{char}}/{{user}} placeholders) unless asked otherwise.\n" +
-                "- When nothing should change, send \"edits\": [] and reply naturally in \"message\".\n" +
-                "- Never paste the full character field text inside \"message\"."
+                "- Prefer op=\"patch\" (with old/new) or lorebook/list add/update/remove instead of rewriting entire fields.\n" +
+                "- Preserve {{char}}/{{user}} placeholders unless asked otherwise.\n" +
+                "- When nothing should change, just reply naturally without any edit block.\n" +
+                "- Never paste the full character field text inside your reply message."
     }
 }
 

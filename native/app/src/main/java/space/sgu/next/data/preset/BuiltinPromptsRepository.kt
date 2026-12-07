@@ -162,7 +162,11 @@ object BuiltinPromptsCatalog {
     )
 
     private fun defaultOpsFor(kind: String): List<Pair<String, String>> = when (kind) {
-        "text" -> listOf("set" to "string (full new text)")
+        "text" -> listOf(
+            "patch" to "{old: string, new: string} (preferred: replace only the matching part; also supports <nami_edit field=\"...\" op=\"patch\"><old>...</old><new>...</new></nami_edit> without JSON escaping)",
+            "append" to "string (append to end of existing text)",
+            "set" to "string (full new text; supports <nami_edit field=\"...\" op=\"set\">...</nami_edit>)",
+        )
         "toggle" -> listOf("set" to "boolean")
         "textList" -> listOf(
             "set" to "string[] (entire list)",

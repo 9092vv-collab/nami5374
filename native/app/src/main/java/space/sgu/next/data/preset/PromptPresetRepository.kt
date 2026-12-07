@@ -412,11 +412,14 @@ class PromptPresetRepository(
                 }
                 return sb.toString()
             }
-            if (trimmed.startsWith("{") || trimmed.startsWith("```json", ignoreCase = true)) return ""
-            // Prose + trailing JSON block: hide trailing code fence or JSON block once it starts
-            val fenceIdx = trimmed.indexOf("```json", ignoreCase = true).takeIf { it >= 0 }
-                ?: trimmed.indexOf("<sgu_json>", ignoreCase = true).takeIf { it >= 0 }
-            return (if (fenceIdx != null) trimmed.substring(0, fenceIdx) else trimmed).trim()
+            if (trimmed.startsWith("{") || trimmed.startsWith("```json", ignoreCase = true) || trimmed.startsWith("<nami_edit", ignoreCase = true)) return ""
+            // Prose + trailing edit block: hide trailing code fence, <sgu_json>, or <nami_edit> once it starts
+            val cutIdx = listOf(
+                trimmed.indexOf("<nami_edit", ignoreCase = true),
+                trimmed.indexOf("```json", ignoreCase = true),
+                trimmed.indexOf("<sgu_json>", ignoreCase = true),
+            ).filter { it >= 0 }.minOrNull()
+            return (if (cutIdx != null) trimmed.substring(0, cutIdx) else trimmed).trim()
         }
 
         /**
@@ -440,17 +443,65 @@ class PromptPresetRepository(
                 return ParsedMainResponse("", JsonArray(emptyList()), null, structured = false)
             }
 
+            // 0. Extract unescaped <nami_edit field="..." op="...">...</nami_edit> blocks (can coexist with JSON)
+            val namiEditRegex = Regex(
+                "<nami_edit\\s+([^>]+)>([\\s\\S]*?)</nami_edit>",
+                RegexOption.IGNORE_CASE,
+            )
+            val attrRegex = Regex("(\\w+)\\s*=\\s*\"([^\"]*)\"")
+            val oldTagRegex = Regex("<old>([\\s\\S]*?)</old>", RegexOption.IGNORE_CASE)
+            val newTagRegex = Regex("<new>([\\s\\S]*?)</new>", RegexOption.IGNORE_CASE)
+
+            val blockEdits = mutableListOf<JsonObject>()
+            val withoutNamiBlocks = namiEditRegex.replace(trimmed) { m ->
+                val attrs = attrRegex.findAll(m.groupValues[1]).associate { it.groupValues[1].lowercase() to it.groupValues[2] }
+                val field = attrs["field"].orEmpty().trim()
+                val op = attrs["op"].orEmpty().trim().ifEmpty { "set" }.lowercase()
+                val idAttr = attrs["id"]?.takeIf(String::isNotBlank)
+                val body = m.groupValues[2].trim('\r', '\n')
+                if (field.isNotEmpty()) {
+                    val obj = if (op == "patch") {
+                        val oldText = oldTagRegex.find(body)?.groupValues?.get(1)?.trim('\r', '\n') ?: ""
+                        val newText = newTagRegex.find(body)?.groupValues?.get(1)?.trim('\r', '\n') ?: ""
+                        buildJsonObject {
+                            put("field", field)
+                            put("op", "patch")
+                            idAttr?.let { put("id", it) }
+                            put("old", oldText)
+                            put("new", newText)
+                        }
+                    } else {
+                        buildJsonObject {
+                            put("field", field)
+                            put("op", op)
+                            idAttr?.let { put("id", it) }
+                            put("value", body)
+                        }
+                    }
+                    blockEdits.add(obj)
+                }
+                ""
+            }.trim()
+
+            fun mergeEdits(jsonEdits: JsonArray?): JsonArray {
+                if (blockEdits.isEmpty()) return jsonEdits ?: JsonArray(emptyList())
+                val merged = ArrayList<kotlinx.serialization.json.JsonElement>(blockEdits.size + (jsonEdits?.size ?: 0))
+                merged.addAll(blockEdits)
+                if (jsonEdits != null) merged.addAll(jsonEdits)
+                return JsonArray(merged)
+            }
+
             // 1. Check explicit <sgu_json>...</sgu_json> tag first
             val tagRegex = Regex("<sgu_json>([\\s\\S]*?)</sgu_json>", RegexOption.IGNORE_CASE)
-            val tagMatch = tagRegex.find(trimmed)
+            val tagMatch = tagRegex.find(withoutNamiBlocks)
             if (tagMatch != null) {
                 val jsonObj = extractJsonObject(tagMatch.groupValues[1])
                 if (jsonObj != null) {
-                    val prose = trimmed.removeRange(tagMatch.range).trim()
+                    val prose = withoutNamiBlocks.removeRange(tagMatch.range).trim()
                     val msg = jsonObj.stringOrNull("message")?.takeIf(String::isNotBlank) ?: prose
                     return ParsedMainResponse(
                         message = msg,
-                        editsJson = (jsonObj["edits"] as? JsonArray) ?: JsonArray(emptyList()),
+                        editsJson = mergeEdits(jsonObj["edits"] as? JsonArray),
                         openRequest = jsonObj["open"] as? JsonObject,
                         structured = true,
                     )
@@ -459,15 +510,15 @@ class PromptPresetRepository(
 
             // 2. Check trailing ```json ... ``` fence
             val fenceRegex = Regex("```(?:json)?\\s*([\\s\\S]*?)```", RegexOption.IGNORE_CASE)
-            val lastFence = fenceRegex.findAll(trimmed).lastOrNull()
+            val lastFence = fenceRegex.findAll(withoutNamiBlocks).lastOrNull()
             if (lastFence != null) {
                 val jsonObj = extractJsonObject(lastFence.groupValues[1])
                 if (jsonObj != null && ("edits" in jsonObj || "message" in jsonObj || "open" in jsonObj)) {
-                    val prose = trimmed.removeRange(lastFence.range).trim()
+                    val prose = withoutNamiBlocks.removeRange(lastFence.range).trim()
                     val msg = jsonObj.stringOrNull("message")?.takeIf(String::isNotBlank) ?: prose
                     return ParsedMainResponse(
                         message = msg,
-                        editsJson = (jsonObj["edits"] as? JsonArray) ?: JsonArray(emptyList()),
+                        editsJson = mergeEdits(jsonObj["edits"] as? JsonArray),
                         openRequest = jsonObj["open"] as? JsonObject,
                         structured = true,
                     )
@@ -475,19 +526,28 @@ class PromptPresetRepository(
             }
 
             // 3. Direct JSON object or trailing balanced `{ ... }`
-            val foundSpan = findLastBalancedJsonObject(trimmed)
+            val foundSpan = findLastBalancedJsonObject(withoutNamiBlocks)
             if (foundSpan != null) {
                 val (range, jsonObj) = foundSpan
                 if ("edits" in jsonObj || "message" in jsonObj || "open" in jsonObj) {
-                    val proseBefore = trimmed.substring(0, range.first).trim()
+                    val proseBefore = withoutNamiBlocks.substring(0, range.first).trim()
                     val msg = jsonObj.stringOrNull("message")?.takeIf(String::isNotBlank) ?: proseBefore
                     return ParsedMainResponse(
                         message = msg,
-                        editsJson = (jsonObj["edits"] as? JsonArray) ?: JsonArray(emptyList()),
+                        editsJson = mergeEdits(jsonObj["edits"] as? JsonArray),
                         openRequest = jsonObj["open"] as? JsonObject,
                         structured = true,
                     )
                 }
+            }
+
+            if (blockEdits.isNotEmpty()) {
+                return ParsedMainResponse(
+                    message = withoutNamiBlocks,
+                    editsJson = JsonArray(blockEdits),
+                    openRequest = null,
+                    structured = true,
+                )
             }
 
             return ParsedMainResponse(

@@ -25,6 +25,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.AddPhotoAlternate
+import androidx.compose.material.icons.outlined.Bookmarks
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Image
@@ -32,6 +33,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -50,10 +52,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -64,6 +66,8 @@ import space.sgu.next.data.image.ImageGenRepository
 import space.sgu.next.data.image.ImageGender
 import space.sgu.next.data.image.ImageTagBlock
 import space.sgu.next.data.image.ImageTemplateRepository
+import space.sgu.next.data.image.SavedImageCharacter
+import space.sgu.next.data.image.SavedImageCharacterRepository
 import space.sgu.next.data.style.ArtStyleRepository
 import space.sgu.next.ui.settings.CardPanel
 import space.sgu.next.ui.settings.SelectChip
@@ -80,16 +84,19 @@ fun CharacterImageTab(
     characterId: String,
     repository: ImageGenRepository,
     templateRepository: ImageTemplateRepository,
+    savedCharacterRepository: SavedImageCharacterRepository,
     artStyleRepository: ArtStyleRepository,
 ) {
     val doc by repository.stateFor(characterId).collectAsState()
     val progress by repository.progressFor(characterId).collectAsState()
+    val savedChars by savedCharacterRepository.items.collectAsState()
     val currentStyle by artStyleRepository.currentStyle.collectAsState()
     val isV5Medium = currentStyle.isV5Medium
     val scope = rememberCoroutineScope()
 
     LaunchedEffect(characterId) {
         repository.load(characterId)
+        savedCharacterRepository.refresh()
     }
 
     var subTab by rememberSaveable(characterId) { mutableStateOf(ImageSubTab.Basic) }
@@ -99,22 +106,56 @@ fun CharacterImageTab(
     var renameChar by remember { mutableStateOf<ImageCharacter?>(null) }
     var deleteChar by remember { mutableStateOf<ImageCharacter?>(null) }
 
+    // Saved characters library & load mode
+    var showSavedCharsDialog by remember { mutableStateOf(false) }
+    var loadTargetChar by remember { mutableStateOf<ImageCharacter?>(null) }
+    var loadChoiceSaved by remember { mutableStateOf<SavedImageCharacter?>(null) }
+
     var openFolderCharAndName by remember { mutableStateOf<Pair<String, String>?>(null) }
     var editingBlock by remember { mutableStateOf<Pair<String, ImageTagBlock>?>(null) }
     var addingBlockTarget by remember { mutableStateOf<Pair<String, String?>?>(null) }
 
     var showFullscreenPreview by remember { mutableStateOf(false) }
-    var registerNotice by remember { mutableStateOf<String?>(null) }
+    var noticeText by remember { mutableStateOf<String?>(null) }
 
-    LaunchedEffect(registerNotice) {
-        if (registerNotice != null) {
+    LaunchedEffect(noticeText) {
+        if (noticeText != null) {
             delay(2200)
-            registerNotice = null
+            noticeText = null
         }
     }
 
-    if (subTab != ImageSubTab.Basic) {
-        BackHandler { subTab = ImageSubTab.Basic }
+    // Strict one-step ESC / Back navigation: close dialogs/overlays/folder/sub-tab one at a time
+    // before letting ESC bubble up to CharacterEditorScreen (which switches to Workshop).
+    val hasInnerOverlay = showFullscreenPreview ||
+        editingBlock != null ||
+        addingBlockTarget != null ||
+        loadChoiceSaved != null ||
+        showSavedCharsDialog ||
+        showAddChar ||
+        menuChar != null ||
+        renameChar != null ||
+        deleteChar != null ||
+        openFolderCharAndName != null ||
+        subTab != ImageSubTab.Basic
+
+    BackHandler(enabled = hasInnerOverlay) {
+        when {
+            showFullscreenPreview -> showFullscreenPreview = false
+            editingBlock != null -> editingBlock = null
+            addingBlockTarget != null -> addingBlockTarget = null
+            loadChoiceSaved != null -> loadChoiceSaved = null
+            showSavedCharsDialog -> {
+                showSavedCharsDialog = false
+                loadTargetChar = null
+            }
+            showAddChar -> showAddChar = false
+            menuChar != null -> menuChar = null
+            renameChar != null -> renameChar = null
+            deleteChar != null -> deleteChar = null
+            openFolderCharAndName != null -> openFolderCharAndName = null
+            subTab != ImageSubTab.Basic -> subTab = ImageSubTab.Basic
+        }
     }
 
     val selectedChar = doc.selectedCharacter
@@ -126,6 +167,7 @@ fun CharacterImageTab(
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp, vertical = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
             ImageSubTab.entries.forEach { tab ->
                 val selected = subTab == tab
@@ -144,6 +186,17 @@ fun CharacterImageTab(
                         color = if (selected) NamiColors.Card else NamiColors.Sub,
                     )
                 }
+            }
+            if (noticeText != null) {
+                Spacer(Modifier.width(4.dp))
+                Text(
+                    text = noticeText!!,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = NamiColors.Accent,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
             }
         }
 
@@ -335,7 +388,7 @@ fun CharacterImageTab(
                                     onClick = {
                                         scope.launch {
                                             val ok = repository.registerPreviewAsIcon(characterId)
-                                            registerNotice = if (ok) "아이콘 목록에 등록했어요 (${doc.iconGallery.size + if (doc.previewImage in doc.iconGallery) 0 else 1}장)" else "등록할 이미지가 없어요."
+                                            noticeText = if (ok) "아이콘 목록에 등록했어요" else "등록할 이미지가 없어요."
                                         }
                                     },
                                 ) {
@@ -344,13 +397,7 @@ fun CharacterImageTab(
                                     Text("등록", color = NamiColors.Ink)
                                 }
                             }
-                            if (registerNotice != null) {
-                                Text(
-                                    text = registerNotice!!,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = NamiColors.Accent,
-                                )
-                            } else if (doc.iconGallery.isNotEmpty()) {
+                            if (doc.iconGallery.isNotEmpty()) {
                                 Text(
                                     text = "등록된 아이콘 후보 ${doc.iconGallery.size}장 (캐릭터 탭에서 선택)",
                                     style = MaterialTheme.typography.labelSmall,
@@ -416,7 +463,7 @@ fun CharacterImageTab(
         }
     }
 
-    // ---- Add Character Dialog ----
+    // ---- Add Character Dialog (with 저장된 캐릭터 보기) ----
     if (showAddChar) {
         var nameInput by remember { mutableStateOf("") }
         var gender by remember { mutableStateOf(ImageGender.Girl) }
@@ -440,6 +487,18 @@ fun CharacterImageTab(
                         SelectChip(label = "여 (girl)", selected = gender == ImageGender.Girl, onClick = { gender = ImageGender.Girl })
                         SelectChip(label = "남 (boy)", selected = gender == ImageGender.Boy, onClick = { gender = ImageGender.Boy })
                     }
+                    OutlinedButton(
+                        onClick = {
+                            showAddChar = false
+                            loadTargetChar = selectedChar
+                            showSavedCharsDialog = true
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Icon(Icons.Outlined.Bookmarks, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("저장된 캐릭터 보기 (${savedChars.size}명)", color = NamiColors.Ink)
+                    }
                 }
             },
             confirmButton = {
@@ -459,14 +518,32 @@ fun CharacterImageTab(
         )
     }
 
-    // ---- Character Menu Dialog ----
+    // ---- Character Menu Dialog (캐릭터 저장 / 불러오기 / 이름 변경 / 캐릭터 삭제) ----
     menuChar?.let { target ->
         AlertDialog(
             onDismissRequest = { menuChar = null },
             containerColor = NamiColors.Card,
             title = { Text("${target.name} (${target.id})") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    TextButton(
+                        onClick = {
+                            menuChar = null
+                            scope.launch {
+                                savedCharacterRepository.saveCharacter(target)
+                                noticeText = "'${target.name}' 캐릭터를 저장했어요."
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { Text("캐릭터 저장", color = NamiColors.Ink) }
+                    TextButton(
+                        onClick = {
+                            menuChar = null
+                            loadTargetChar = target
+                            showSavedCharsDialog = true
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { Text("불러오기 (${savedChars.size}명)", color = NamiColors.Ink) }
                     TextButton(
                         onClick = { menuChar = null; renameChar = target },
                         modifier = Modifier.fillMaxWidth(),
@@ -479,6 +556,135 @@ fun CharacterImageTab(
             },
             confirmButton = {
                 TextButton(onClick = { menuChar = null }) { Text("닫기", color = NamiColors.Sub) }
+            },
+        )
+    }
+
+    // ---- Saved Characters List Dialog ----
+    if (showSavedCharsDialog) {
+        AlertDialog(
+            onDismissRequest = {
+                showSavedCharsDialog = false
+                loadTargetChar = null
+            },
+            containerColor = NamiColors.Card,
+            title = { Text("저장된 캐릭터 보기") },
+            text = {
+                if (savedChars.isEmpty()) {
+                    Text(
+                        text = "저장된 캐릭터가 아직 없어요.\n캐릭터 옆 ⋮ 메뉴에서 [캐릭터 저장]을 눌러 보관해 보세요.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = NamiColors.Sub,
+                    )
+                } else {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        savedChars.forEach { saved ->
+                            val shape = RoundedCornerShape(10.dp)
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(shape)
+                                    .background(NamiColors.SurfaceMuted)
+                                    .border(1.dp, NamiColors.Line, shape)
+                                    .clickable {
+                                        showSavedCharsDialog = false
+                                        loadChoiceSaved = saved
+                                    }
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "${saved.name} (${saved.gender.label})",
+                                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                                        color = NamiColors.Ink,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        text = "블록 ${saved.blocks.size}개",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = NamiColors.Sub,
+                                    )
+                                }
+                                IconButton(
+                                    onClick = { scope.launch { savedCharacterRepository.deleteSaved(saved.id) } },
+                                    modifier = Modifier.size(28.dp),
+                                ) {
+                                    Icon(Icons.Outlined.Delete, contentDescription = "저장 삭제", tint = NamiColors.Danger, modifier = Modifier.size(16.dp))
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showSavedCharsDialog = false
+                        loadTargetChar = null
+                    },
+                ) { Text("닫기", color = NamiColors.Sub) }
+            },
+        )
+    }
+
+    // ---- Load Choice Dialog: 캐릭터 추가 vs 덮어쓰기 ----
+    loadChoiceSaved?.let { saved ->
+        val overwriteTarget = loadTargetChar ?: selectedChar
+        AlertDialog(
+            onDismissRequest = {
+                loadChoiceSaved = null
+                loadTargetChar = null
+            },
+            containerColor = NamiColors.Card,
+            title = { Text("'${saved.name}' 불러오기") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "어떻게 불러올까요?",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = NamiColors.Ink,
+                    )
+                    OutlinedButton(
+                        onClick = {
+                            loadChoiceSaved = null
+                            loadTargetChar = null
+                            scope.launch {
+                                repository.addCharacterFromSaved(characterId, saved)
+                                noticeText = "'${saved.name}' 캐릭터를 추가했어요."
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text("캐릭터 추가 (기존 캐릭터들 뒤에 추가)", color = NamiColors.Ink)
+                    }
+                    if (overwriteTarget != null) {
+                        OutlinedButton(
+                            onClick = {
+                                val targetId = overwriteTarget.id
+                                val targetName = overwriteTarget.name
+                                loadChoiceSaved = null
+                                loadTargetChar = null
+                                scope.launch {
+                                    repository.overwriteCharacterFromSaved(characterId, targetId, saved)
+                                    noticeText = "'$targetName' 태그를 덮어썼어요."
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text("덮어쓰기 ('${overwriteTarget.name}' 기존 태그 무시하고 덮어쓰기)", color = NamiColors.Danger)
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        loadChoiceSaved = null
+                        loadTargetChar = null
+                    },
+                ) { Text("취소", color = NamiColors.Sub) }
             },
         )
     }
