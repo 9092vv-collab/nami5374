@@ -284,12 +284,13 @@ object PromptAssembler {
         val references: List<LoadedReferenceContent>,
         val turns: List<WorkshopTurn>,
         val currentCommand: String,
+        val currentImages: List<AttachedImage> = emptyList(),
         val userName: String,
         val builtin: BuiltinPromptsRepository,
     )
 
     fun assemble(input: Input): AssembledPrompt {
-        val allChat = buildChatMessages(input.turns, input.currentCommand)
+        val allChat = buildChatMessages(input.turns, input.currentCommand, input.currentImages)
         val out = mutableListOf<PromptMessage>()
         var nowIncluded = false
         var hasOutputFormat = false
@@ -400,7 +401,7 @@ object PromptAssembler {
             out[out.lastIndex] = out.last().copy(text = prefillText)
         }
 
-        val estTokens = out.sumOf { (it.text.length / 3).coerceAtLeast(1) }
+        val estTokens = out.sumOf { (it.text.length / 3).coerceAtLeast(1) + it.images.size * 258 }
         return AssembledPrompt(
             messages = out,
             prefill = prefillText,
@@ -442,6 +443,7 @@ object PromptAssembler {
                     merged[merged.lastIndex] = last.copy(
                         text = "${last.text}\n${m.text}",
                         cacheAfter = last.cacheAfter || m.cacheAfter,
+                        images = last.images + m.images,
                     )
                 } else {
                     merged.add(m)
@@ -452,7 +454,11 @@ object PromptAssembler {
         return list
     }
 
-    private fun buildChatMessages(turns: List<WorkshopTurn>, currentCommand: String): List<PromptMessage> {
+    private fun buildChatMessages(
+        turns: List<WorkshopTurn>,
+        currentCommand: String,
+        currentImages: List<AttachedImage>,
+    ): List<PromptMessage> {
         val out = mutableListOf<PromptMessage>()
         for (t in turns) {
             if (t.status != "done" || t.command.isBlank()) continue
@@ -466,7 +472,7 @@ object PromptAssembler {
             ).joinToString("\n").ifEmpty { "(no reply)" }
             out.add(PromptMessage(role = "assistant", text = reply))
         }
-        out.add(PromptMessage(role = "user", text = currentCommand))
+        out.add(PromptMessage(role = "user", text = currentCommand, images = currentImages))
         return out
     }
 

@@ -46,4 +46,10 @@ object PlatformBridge {
 
     /** Opens a native file save dialog for arbitrary extensions (e.g. .risup, .json). */
     var pickFileToSave: ((title: String, defaultFileName: String, onResult: (File?) -> Unit) -> Unit)? = null
+
+    /** Copies plain text into the OS clipboard. */
+    var copyTextToClipboard: ((String) -> Unit)? = null
+
+    /** Reads an image from the OS clipboard (e.g. screenshot capture) as (mimeType, pngBytes), or null if none. */
+    var readClipboardImage: (() -> Pair<String, ByteArray>?)? = null
 }

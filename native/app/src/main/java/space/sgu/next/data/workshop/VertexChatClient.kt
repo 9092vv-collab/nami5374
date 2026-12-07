@@ -91,18 +91,34 @@ class VertexChatClient(
         val contents = mutableListOf<ContentTurn>()
 
         for (m in messages) {
-            if (m.text.isBlank()) continue
+            if (m.text.isBlank() && m.images.isEmpty()) continue
             if (m.role == "system") {
-                systemParts.add(m.text)
+                if (m.text.isNotBlank()) systemParts.add(m.text)
                 continue
             }
             val apiRole = if (m.role == "assistant") "model" else "user"
-            val part = buildJsonObject { put("text", m.text) }
+            val partsToAdd = mutableListOf<JsonObject>()
+            if (m.text.isNotBlank()) {
+                partsToAdd.add(buildJsonObject { put("text", m.text) })
+            }
+            for (img in m.images) {
+                partsToAdd.add(
+                    buildJsonObject {
+                        put(
+                            "inlineData",
+                            buildJsonObject {
+                                put("mimeType", img.mimeType)
+                                put("data", img.base64)
+                            },
+                        )
+                    },
+                )
+            }
             val last = contents.lastOrNull()
             if (last != null && last.role == apiRole) {
-                last.parts.add(part)
+                last.parts.addAll(partsToAdd)
             } else {
-                contents.add(ContentTurn(apiRole, mutableListOf(part)))
+                contents.add(ContentTurn(apiRole, partsToAdd))
             }
         }
         if (contents.isEmpty()) {

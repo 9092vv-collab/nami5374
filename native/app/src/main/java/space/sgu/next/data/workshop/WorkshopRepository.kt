@@ -118,6 +118,33 @@ class WorkshopRepository(
         mutateSession(characterId) { it.copy(turns = emptyList()) }
     }
 
+    /**
+     * Deletes a user+AI turn.
+     * - [deleteFollowing] == false: removes only [turnId]
+     * - [deleteFollowing] == true: removes [turnId] and all subsequent turns
+     */
+    suspend fun deleteTurn(characterId: String, turnId: String, deleteFollowing: Boolean) {
+        mutateSession(characterId) { s ->
+            val idx = s.turns.indexOfFirst { it.id == turnId }
+            if (idx < 0) s
+            else if (deleteFollowing) s.copy(turns = s.turns.take(idx))
+            else s.copy(turns = s.turns.filterIndexed { i, _ -> i != idx })
+        }
+    }
+
+    /** Updates the user command text of an existing turn without re-sending. */
+    suspend fun editTurnCommand(characterId: String, turnId: String, newCommand: String) {
+        val clean = newCommand.trim()
+        if (clean.isEmpty()) return
+        mutateSession(characterId) { s ->
+            s.copy(
+                turns = s.turns.map { t ->
+                    if (t.id == turnId) t.copy(command = clean) else t
+                },
+            )
+        }
+    }
+
     suspend fun undoTurn(characterId: String, turnId: String): Boolean {
         val session = load(characterId)
         val turn = session.turns.firstOrNull { it.id == turnId } ?: return false
@@ -144,9 +171,19 @@ class WorkshopRepository(
         return true
     }
 
-    suspend fun previewPrompt(characterId: String, draftCommand: String): AssembledPrompt {
+    suspend fun previewPrompt(
+        characterId: String,
+        draftCommand: String,
+        images: List<AttachedImage> = emptyList(),
+    ): AssembledPrompt {
         val session = load(characterId)
-        val assembled = assembleForTurn(characterId, session, draftCommand.ifBlank { "(미리보기 입력)" })
+        val assembled = assembleForTurn(
+            characterId = characterId,
+            session = session,
+            historyTurns = session.turns,
+            command = draftCommand.ifBlank { "(미리보기 입력)" },
+            images = images,
+        )
         val api = apiRepository.state.value
         val model = api.model(api.processors.mainModelId)
         val provider = model?.let { api.provider(it.providerId) }
@@ -168,18 +205,68 @@ class WorkshopRepository(
         setLive(characterId, WorkshopLiveState())
     }
 
-    fun sendCommand(characterId: String, rawCommand: String) {
+    fun sendCommand(
+        characterId: String,
+        rawCommand: String,
+        images: List<AttachedImage> = emptyList(),
+    ) {
         val command = rawCommand.trim()
-        if (command.isEmpty()) return
+        if (command.isEmpty() && images.isEmpty()) return
+        launchTurnJob(
+            characterId = characterId,
+            command = command.ifEmpty { "(이미지 첨부)" },
+            images = images,
+            replaceTurnId = null,
+        )
+    }
+
+    /**
+     * Re-sends an existing turn (reroll / retry) using the conversation history before that turn.
+     * If [overrideCommand] is given (from Edit), updates the turn's prompt and regenerates its reply.
+     */
+    fun rerollTurn(
+        characterId: String,
+        turnId: String,
+        overrideCommand: String? = null,
+        images: List<AttachedImage> = emptyList(),
+    ) {
+        val currentSession = sessionFor(characterId).value
+        val target = currentSession.turns.firstOrNull { it.id == turnId } ?: return
+        val cmd = (overrideCommand?.trim()?.takeIf(String::isNotEmpty) ?: target.command).trim()
+        if (cmd.isEmpty() && images.isEmpty()) return
+        launchTurnJob(
+            characterId = characterId,
+            command = cmd,
+            images = images,
+            replaceTurnId = turnId,
+        )
+    }
+
+    private fun launchTurnJob(
+        characterId: String,
+        command: String,
+        images: List<AttachedImage>,
+        replaceTurnId: String?,
+    ) {
         if (activeJobs[characterId]?.isActive == true) return
 
         val job = scope.launch {
             val startedAt = System.currentTimeMillis()
             val charName = characterRepository.state.value.items.firstOrNull { it.id == characterId }?.name ?: "캐릭터"
             try {
+                if (replaceTurnId != null) {
+                    // Revert previous card edits from the turn being rerolled before applying fresh edits
+                    undoTurn(characterId, replaceTurnId)
+                }
+
                 setLive(
                     characterId,
-                    WorkshopLiveState(running = true, phase = "프롬프트 조립 중", activeCommand = command),
+                    WorkshopLiveState(
+                        running = true,
+                        phase = if (replaceTurnId != null) "리롤 준비 중" else "프롬프트 조립 중",
+                        activeCommand = command,
+                        activeImageCount = images.size,
+                    ),
                 )
 
                 val api = apiRepository.state.value
@@ -191,7 +278,19 @@ class WorkshopRepository(
                 val fallbackProvider = fallbackModel?.let { api.provider(it.providerId) }
 
                 val session = load(characterId)
-                val assembled = assembleForTurn(characterId, session, command)
+                val historyTurns = if (replaceTurnId != null) {
+                    val idx = session.turns.indexOfFirst { it.id == replaceTurnId }
+                    if (idx >= 0) session.turns.take(idx) else session.turns
+                } else {
+                    session.turns
+                }
+                val assembled = assembleForTurn(
+                    characterId = characterId,
+                    session = session,
+                    historyTurns = historyTurns,
+                    command = command,
+                    images = images,
+                )
 
                 val (usedModel, chatResult, effectivePrefill) = backgroundWorkRepository.withJob(
                     id = "ws_$characterId",
@@ -204,22 +303,24 @@ class WorkshopRepository(
                             running = true,
                             phase = "${primaryModel.name} 응답 수신 중",
                             activeCommand = command,
+                            activeImageCount = images.size,
                         ),
                     )
                     runWithFallback(
                         characterId = characterId,
                         command = command,
+                        imageCount = images.size,
                         assembled = assembled,
                         primary = primaryProvider to primaryModel,
-                        fallback = if (fallbackProvider != null && fallbackModel != null) fallbackProvider to fallbackModel else null,
+                        fallback = if (fallbackProvider != null) fallbackProvider to fallbackModel else null,
                     )
                 }
 
                 val parsed = PromptPresetRepository.parseMainOutput(chatResult.text, effectivePrefill)
                 val appliedEdits = applyParsedEdits(characterId, session.editFields, parsed.editsJson)
 
-                val turn = WorkshopTurn(
-                    id = CardFields.shortId("t", session.turns.map { it.id }),
+                val nextTurn = WorkshopTurn(
+                    id = replaceTurnId ?: CardFields.shortId("t", session.turns.map { it.id }),
                     command = command,
                     response = parsed.message.ifBlank { chatResult.text.trim() },
                     edits = appliedEdits,
@@ -229,8 +330,15 @@ class WorkshopRepository(
                     outputTokens = chatResult.outputTokens,
                     elapsedMs = System.currentTimeMillis() - startedAt,
                     createdAt = System.currentTimeMillis(),
+                    imageCount = images.size,
                 )
-                mutateSession(characterId) { s -> s.copy(turns = s.turns + turn) }
+                mutateSession(characterId) { s ->
+                    if (replaceTurnId != null && s.turns.any { it.id == replaceTurnId }) {
+                        s.copy(turns = s.turns.map { if (it.id == replaceTurnId) nextTurn else it })
+                    } else {
+                        s.copy(turns = s.turns + nextTurn)
+                    }
+                }
                 setLive(characterId, WorkshopLiveState())
             } catch (ce: CancellationException) {
                 setLive(characterId, WorkshopLiveState())
@@ -238,15 +346,24 @@ class WorkshopRepository(
             } catch (t: Throwable) {
                 val errMsg = t.message ?: t.javaClass.simpleName
                 val errTurn = WorkshopTurn(
-                    id = CardFields.shortId("t"),
+                    id = replaceTurnId ?: CardFields.shortId("t"),
                     command = command,
                     response = "",
                     status = "error",
                     error = errMsg,
                     elapsedMs = System.currentTimeMillis() - startedAt,
                     createdAt = System.currentTimeMillis(),
+                    imageCount = images.size,
                 )
-                runCatching { mutateSession(characterId) { s -> s.copy(turns = s.turns + errTurn) } }
+                runCatching {
+                    mutateSession(characterId) { s ->
+                        if (replaceTurnId != null && s.turns.any { it.id == replaceTurnId }) {
+                            s.copy(turns = s.turns.map { if (it.id == replaceTurnId) errTurn else it })
+                        } else {
+                            s.copy(turns = s.turns + errTurn)
+                        }
+                    }
+                }
                 setLive(characterId, WorkshopLiveState(error = errMsg))
             } finally {
                 activeJobs.remove(characterId)
@@ -258,6 +375,7 @@ class WorkshopRepository(
     private suspend fun runWithFallback(
         characterId: String,
         command: String,
+        imageCount: Int,
         assembled: AssembledPrompt,
         primary: Pair<ProviderConfig, ModelConfig>,
         fallback: Pair<ProviderConfig, ModelConfig>?,
@@ -278,6 +396,7 @@ class WorkshopRepository(
                         running = true,
                         phase = "${model.name} 스트리밍 중",
                         activeCommand = command,
+                        activeImageCount = imageCount,
                         streamingMessage = display.ifEmpty { rawBuf.toString().take(400) },
                         streamingReasoning = thoughtBuf.toString(),
                     ),
@@ -335,6 +454,7 @@ class WorkshopRepository(
                     running = true,
                     phase = "폴백 모델(${fallback.second.name}) 재시도 중",
                     activeCommand = command,
+                    activeImageCount = imageCount,
                 ),
             )
             val (res, pre) = invokeModel(fallback.first, fallback.second)
@@ -345,7 +465,9 @@ class WorkshopRepository(
     private suspend fun assembleForTurn(
         characterId: String,
         session: WorkshopSession,
+        historyTurns: List<WorkshopTurn>,
         command: String,
+        images: List<AttachedImage>,
     ): AssembledPrompt {
         val card = characterRepository.readCard(characterId) ?: JsonObject(emptyMap())
         val imageDoc = imageGenRepository.load(characterId)
@@ -381,8 +503,9 @@ class WorkshopRepository(
                 viewFields = session.viewFields,
                 editFields = session.editFields,
                 references = activeRefs,
-                turns = session.turns,
+                turns = historyTurns,
                 currentCommand = command,
+                currentImages = images,
                 userName = userName,
                 builtin = builtinPromptsRepository,
             ),
@@ -503,6 +626,7 @@ class WorkshopRepository(
                 outputTokens = (to["outputTokens"] as? JsonPrimitive)?.intOrNull,
                 elapsedMs = to.longOrNull("elapsedMs") ?: 0L,
                 createdAt = to.longOrNull("createdAt") ?: 0L,
+                imageCount = (to["imageCount"] as? JsonPrimitive)?.intOrNull ?: 0,
             )
         }
         return WorkshopSession(
@@ -537,6 +661,7 @@ class WorkshopRepository(
                     t.inputTokens?.let { put("inputTokens", it) }
                     t.outputTokens?.let { put("outputTokens", it) }
                     if (t.elapsedMs > 0L) put("elapsedMs", t.elapsedMs)
+                    if (t.imageCount > 0) put("imageCount", t.imageCount)
                     put("createdAt", t.createdAt)
                     put(
                         "edits",

@@ -59,6 +59,16 @@ object WorkshopFields {
     fun labelOf(id: String): String = byId[id]?.label ?: id
 }
 
+data class AttachedImage(
+    val id: String,
+    val mimeType: String,
+    val bytes: ByteArray,
+    val label: String = "캡처 이미지",
+) {
+    val base64: String
+        get() = java.util.Base64.getEncoder().encodeToString(bytes)
+}
+
 data class WorkshopAppliedEdit(
     val field: String,
     val op: String,
@@ -79,6 +89,7 @@ data class WorkshopTurn(
     val outputTokens: Int? = null,
     val elapsedMs: Long = 0L,
     val createdAt: Long = System.currentTimeMillis(),
+    val imageCount: Int = 0,
 )
 
 data class WorkshopSession(
@@ -94,6 +105,7 @@ data class WorkshopLiveState(
     val running: Boolean = false,
     val phase: String = "",
     val activeCommand: String = "",
+    val activeImageCount: Int = 0,
     val streamingMessage: String = "",
     val streamingReasoning: String = "",
     val error: String? = null,
@@ -103,6 +115,7 @@ data class PromptMessage(
     val role: String,
     val text: String,
     val cacheAfter: Boolean = false,
+    val images: List<AttachedImage> = emptyList(),
 )
 
 data class AssembledPrompt(
@@ -113,6 +126,7 @@ data class AssembledPrompt(
 ) {
     fun previewText(): String = messages.joinToString("\n\n") { m ->
         val cacheTag = if (m.cacheAfter) " [CACHE]" else ""
-        "[${m.role}$cacheTag]\n${m.text}"
+        val imgTag = if (m.images.isNotEmpty()) " [이미지 ${m.images.size}장]" else ""
+        "[${m.role}$cacheTag$imgTag]\n${m.text}"
     }
 }

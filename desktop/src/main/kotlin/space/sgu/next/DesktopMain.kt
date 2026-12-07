@@ -196,6 +196,45 @@ fun main() {
             onResult(selected)
         }
     }
+    space.sgu.next.core.platform.PlatformBridge.copyTextToClipboard = { text ->
+        runCatching {
+            val sel = java.awt.datatransfer.StringSelection(text)
+            java.awt.Toolkit.getDefaultToolkit().systemClipboard.setContents(sel, sel)
+            DesktopToast.show("복사했어요", false)
+        }
+    }
+    space.sgu.next.core.platform.PlatformBridge.readClipboardImage = {
+        runCatching {
+            val cb = java.awt.Toolkit.getDefaultToolkit().systemClipboard
+            if (!cb.isDataFlavorAvailable(java.awt.datatransfer.DataFlavor.imageFlavor)) {
+                null
+            } else {
+                val img = cb.getData(java.awt.datatransfer.DataFlavor.imageFlavor) as? java.awt.Image
+                if (img == null) {
+                    null
+                } else {
+                    val w = img.getWidth(null)
+                    val h = img.getHeight(null)
+                    if (w <= 0 || h <= 0) {
+                        null
+                    } else {
+                        val buffered = if (img is java.awt.image.BufferedImage) {
+                            img
+                        } else {
+                            java.awt.image.BufferedImage(w, h, java.awt.image.BufferedImage.TYPE_INT_ARGB).also { bi ->
+                                val g = bi.createGraphics()
+                                g.drawImage(img, 0, 0, null)
+                                g.dispose()
+                            }
+                        }
+                        val baos = java.io.ByteArrayOutputStream()
+                        javax.imageio.ImageIO.write(buffered, "png", baos)
+                        "image/png" to baos.toByteArray()
+                    }
+                }
+            }
+        }.getOrNull()
+    }
 
     val container = AppContainer(DesktopApp.ctx.filesDir)
     container.preloadReadOnly()

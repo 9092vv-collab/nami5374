@@ -25,6 +25,12 @@ class MainActivity : ComponentActivity() {
                 true
             }.getOrDefault(false)
         }
+        PlatformBridge.copyTextToClipboard = { text ->
+            runCatching {
+                val cm = getSystemService(android.content.ClipboardManager::class.java)
+                cm?.setPrimaryClip(android.content.ClipData.newPlainText("Nami next", text))
+            }
+        }
 
         val container = (application as NamiApplication).container
         setContent {
