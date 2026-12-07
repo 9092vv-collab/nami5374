@@ -439,23 +439,13 @@ class ImageGenRepository(
         targetId: String?,
         v: JsonObject,
     ): String = when (op) {
-        "add_character" -> {
+        "add", "add_character" -> {
             val gender = ImageGender.fromWire(v.stringOrNull("gender"))
             val id = addCharacter(characterId, v.string("name"), gender)
-            val extraBlocks = v.objList("blocks")
-            for (b in extraBlocks) {
-                addBlock(
-                    characterId = characterId,
-                    imageCharId = id,
-                    name = b.string("name"),
-                    type = ImageBlockType.fromWire(b.stringOrNull("type")),
-                    text = b.string("text"),
-                    folderName = b.stringOrNull("folder"),
-                )
-            }
+            applyBlocksPatch(characterId, id, v)
             "이미지 캐릭터 추가 ($id)"
         }
-        "update_character" -> {
+        "patch", "update", "update_character" -> {
             val cid = resolveCharId(characterId, targetId) ?: error("대상 이미지 캐릭터를 찾지 못했어요.")
             mutate(characterId) { doc ->
                 doc.copy(
@@ -470,6 +460,7 @@ class ImageGenRepository(
                     },
                 )
             }
+            applyBlocksPatch(characterId, cid, v)
             "이미지 캐릭터 수정 ($cid)"
         }
         "add_block" -> {
@@ -501,6 +492,68 @@ class ImageGenRepository(
         else -> error("허용되지 않은 genCharacters op: $op")
     }
 
+    /**
+     * Applies flat `blocks: {"경로": "태그"}` and `negative: {"배제 태그": "..."}` maps
+     * (and also accepts legacy array `blocks: [{name, type, text, folder}]`).
+     * Automatically creates missing parent folders and blocks; never deletes existing blocks.
+     */
+    private suspend fun applyBlocksPatch(characterId: String, imageCharId: String, v: JsonObject) {
+        suspend fun upsertPath(rawPath: String, text: String, type: ImageBlockType) {
+            val parts = rawPath.split("/", limit = 2).map { it.trim() }.filter { it.isNotEmpty() }
+            if (parts.isEmpty()) return
+            val doc = load(characterId)
+            val charObj = doc.characters.firstOrNull { it.id == imageCharId } ?: return
+            val existing = charObj.findBlockByPath(rawPath)
+            if (existing != null) {
+                updateBlock(
+                    characterId = characterId,
+                    imageCharId = imageCharId,
+                    oldPath = existing.path,
+                    newText = text,
+                )
+            } else if (parts.size == 2) {
+                val (folderName, blockName) = parts
+                val folderExists = charObj.topLevelBlocks().any {
+                    it.isFolder && ImageGenNames.normalize(it.name) == ImageGenNames.normalize(folderName)
+                }
+                if (!folderExists) {
+                    addBlock(characterId, imageCharId, folderName, ImageBlockType.Folder)
+                }
+                addBlock(characterId, imageCharId, blockName, type, text, folderName = folderName)
+            } else {
+                addBlock(characterId, imageCharId, parts[0], type, text)
+            }
+        }
+
+        when (val blocksEl = v["blocks"]) {
+            is JsonObject -> {
+                for ((path, el) in blocksEl) {
+                    val text = (el as? JsonPrimitive)?.contentOrNull ?: continue
+                    upsertPath(path, text, ImageBlockType.Prompt)
+                }
+            }
+            is JsonArray -> {
+                for (b in blocksEl.mapNotNull { it as? JsonObject }) {
+                    val type = ImageBlockType.fromWire(b.stringOrNull("type"))
+                    val folder = b.stringOrNull("folder")
+                    val name = b.string("name")
+                    if (type == ImageBlockType.Folder) {
+                        addBlock(characterId, imageCharId, name, ImageBlockType.Folder)
+                    } else {
+                        val path = if (folder.isNullOrBlank()) name else "$folder/$name"
+                        upsertPath(path, b.string("text"), type)
+                    }
+                }
+            }
+            else -> Unit
+        }
+
+        (v["negative"] as? JsonObject)?.forEach { (path, el) ->
+            val text = (el as? JsonPrimitive)?.contentOrNull ?: return@forEach
+            upsertPath(path, text, ImageBlockType.Negative)
+        }
+    }
+
     private suspend fun applyPresetAiEdit(
         characterId: String,
         op: String,
@@ -514,16 +567,17 @@ class ImageGenRepository(
                 val sid = co.stringOrNull("slotId")?.takeIf(String::isNotBlank)
                     ?: ImageGenNames.newSlotId(takenSlots).also { takenSlots.add(it) }
                 val cid = co.stringOrNull("characterId")?.takeIf(String::isNotBlank)
-                val charGender = cid?.let { id -> doc.characters.firstOrNull { it.id == id }?.gender }
-                val gender = co.stringOrNull("gender")?.let(ImageGender::fromWire) ?: charGender ?: ImageGender.Girl
+                val matchedChar = cid?.let { id -> doc.characters.firstOrNull { it.id == id } }
+                val gender = co.stringOrNull("gender")?.let(ImageGender::fromWire) ?: matchedChar?.gender ?: ImageGender.Girl
+                val rawBlocks = co.stringList("blocks").ifEmpty { co.stringList("blockIds") }
                 ImagePresetSlot(
                     slotId = sid,
                     gender = gender,
                     characterId = cid,
-                    blocks = co.stringList("blocks").ifEmpty { co.stringList("blockIds") },
+                    blocks = expandBlockRefs(matchedChar, rawBlocks),
                     prompt = co.string("prompt"),
                     negative = co.string("negative"),
-                    pos = parsePos(co.obj("pos")),
+                    pos = parsePosElement(co["pos"]),
                 )
             }
             val pid = addPreset(
@@ -534,7 +588,7 @@ class ImageGenRepository(
             )
             "프리셋 추가 ($pid)"
         }
-        "update" -> {
+        "patch", "update" -> {
             val pid = targetId?.takeIf(String::isNotBlank) ?: error("수정할 프리셋 id가 없어요.")
             mutate(characterId) { doc ->
                 val takenSlots = doc.presets.flatMap { it.chars }.map { it.slotId }.toMutableSet()
@@ -553,9 +607,10 @@ class ImageGenRepository(
                                     ?: ImageGenNames.newSlotId(takenSlots).also { takenSlots.add(it) }
                                 val prev = bySlot.remove(sid)
                                 val cid = if ("characterId" in co) co.stringOrNull("characterId") else prev?.characterId
+                                val matchedChar = cid?.let { id -> doc.characters.firstOrNull { it.id == id } }
                                 val gender = co.stringOrNull("gender")?.let(ImageGender::fromWire)
                                     ?: prev?.gender
-                                    ?: cid?.let { id -> doc.characters.firstOrNull { it.id == id }?.gender }
+                                    ?: matchedChar?.gender
                                     ?: ImageGender.Girl
                                 ordered.add(
                                     ImagePresetSlot(
@@ -563,13 +618,13 @@ class ImageGenRepository(
                                         gender = gender,
                                         characterId = cid,
                                         blocks = if ("blocks" in co || "blockIds" in co) {
-                                            co.stringList("blocks").ifEmpty { co.stringList("blockIds") }
+                                            expandBlockRefs(matchedChar, co.stringList("blocks").ifEmpty { co.stringList("blockIds") })
                                         } else {
                                             prev?.blocks ?: emptyList()
                                         },
                                         prompt = co.stringOrNull("prompt") ?: prev?.prompt.orEmpty(),
                                         negative = co.stringOrNull("negative") ?: prev?.negative.orEmpty(),
-                                        pos = co.obj("pos")?.let(::parsePos) ?: prev?.pos ?: ImageSlotPos(),
+                                        pos = co["pos"]?.let(::parsePosElement) ?: prev?.pos ?: ImageSlotPos(),
                                     ),
                                 )
                             }
@@ -599,14 +654,17 @@ class ImageGenRepository(
         targetId: String?,
         v: JsonObject,
     ): String {
-        if (op != "update") error("허용되지 않은 genFree op: $op")
+        if (op != "patch" && op != "update") error("허용되지 않은 genFree op: $op")
         val cid = resolveCharId(characterId, targetId) ?: error("대상 이미지 캐릭터를 찾지 못했어요.")
         mutate(characterId) { doc ->
             doc.copy(
                 characters = doc.characters.map { c ->
                     if (c.id != cid) return@map c
-                    val activeSet = if ("activeBlocks" in v || "blockIds" in v) {
-                        (v.stringList("activeBlocks").ifEmpty { v.stringList("blockIds") })
+                    val activeSet = if ("activeBlocks" in v || "blockIds" in v || "blocks" in v) {
+                        val raw = v.stringList("activeBlocks")
+                            .ifEmpty { v.stringList("blockIds") }
+                            .ifEmpty { v.stringList("blocks") }
+                        expandBlockRefs(c, raw)
                             .map(ImageGenNames::normalizePath)
                             .toSet()
                     } else {
@@ -658,14 +716,63 @@ class ImageGenRepository(
         private const val KEEP_FOLDER = "__KEEP_FOLDER__"
 
         /**
-         * Serializes [doc] for the AI prompt (`genCharacters`, `genTemplate`, `genFree`),
-         * using the exact compact v2 JSON schema (c+3 char IDs, name-based block paths,
-         * `slotId`-matched preset slots, hiding negatives when [hideNegative] is true for V5M).
+         * Expands folder-name shorthand (e.g. `"교복"`) to all child block paths (`"교복/블레이저"`, ...),
+         * while matching whitespace-insensitively against [character].
+         */
+        private fun expandBlockRefs(character: ImageCharacter?, refs: List<String>): List<String> {
+            if (character == null) return refs
+            val out = LinkedHashSet<String>()
+            for (ref in refs) {
+                val trimmed = ref.trim()
+                if (trimmed.isEmpty()) continue
+                val norm = ImageGenNames.normalize(trimmed)
+                val folder = character.topLevelBlocks().firstOrNull {
+                    it.isFolder && ImageGenNames.normalize(it.name) == norm
+                }
+                if (folder != null) {
+                    character.childrenOf(folder.name).forEach { out.add(it.path) }
+                } else {
+                    out.add(character.findBlockByPath(trimmed)?.path ?: trimmed)
+                }
+            }
+            return out.toList()
+        }
+
+        private fun parsePosElement(el: JsonElement?): ImageSlotPos = when (el) {
+            is JsonPrimitive -> {
+                val s = el.contentOrNull?.trim().orEmpty()
+                if (s.isEmpty() || s.equals("auto", ignoreCase = true)) {
+                    ImageSlotPos()
+                } else {
+                    val parts = s.split(",").mapNotNull { it.trim().toIntOrNull() }
+                    if (parts.size >= 2) {
+                        ImageSlotPos(
+                            mode = "custom",
+                            col = parts[0].coerceIn(0, 4),
+                            row = parts[1].coerceIn(0, 4),
+                        )
+                    } else {
+                        ImageSlotPos()
+                    }
+                }
+            }
+            is JsonObject -> parsePos(el)
+            else -> ImageSlotPos()
+        }
+
+        /**
+         * Serializes [doc] for the AI prompt (`genCharacters`, `genTemplate`, `genFree`) using the
+         * compact flattened v2 schema:
+         * - `blocks`: flat `{"경로": "태그"}` map (non-empty prompt blocks)
+         * - `empty`: one-line list of empty block paths so AI knows what exists without wasting tokens
+         * - `negative`: flat `{"배제 태그": "..."}` map (omitted when [hideNegative] is true for V5M)
+         * - `pos`: compact `"col,row"` string (omitted when auto)
          */
         fun serializeForAi(
             doc: ImageGenDocument,
             field: String,
             hideNegative: Boolean = false,
+            includeAvailableCharacters: Boolean = true,
         ): String {
             val payload: JsonElement = when (field) {
                 "genCharacters" -> buildJsonObject {
@@ -673,6 +780,21 @@ class ImageGenRepository(
                         "characters",
                         buildJsonArray {
                             doc.characters.forEach { c ->
+                                val promptMap = LinkedHashMap<String, JsonElement>()
+                                val negMap = LinkedHashMap<String, JsonElement>()
+                                val emptyPaths = mutableListOf<String>()
+                                for (b in c.blocks) {
+                                    if (b.isFolder) continue
+                                    if (b.isNegative) {
+                                        if (!hideNegative) {
+                                            if (b.text.isNotBlank()) negMap[b.path] = JsonPrimitive(b.text)
+                                            else emptyPaths.add(b.path)
+                                        }
+                                    } else {
+                                        if (b.text.isNotBlank()) promptMap[b.path] = JsonPrimitive(b.text)
+                                        else emptyPaths.add(b.path)
+                                    }
+                                }
                                 add(
                                     buildJsonObject {
                                         put("id", c.id)
@@ -682,7 +804,11 @@ class ImageGenRepository(
                                             put("size", encodeSize(sz))
                                         }
                                         c.outfit?.takeIf(String::isNotBlank)?.let { put("outfit", it) }
-                                        put("blocks", encodeBlocksForAi(c, hideNegative))
+                                        if (promptMap.isNotEmpty()) put("blocks", JsonObject(promptMap))
+                                        if (negMap.isNotEmpty()) put("negative", JsonObject(negMap))
+                                        if (emptyPaths.isNotEmpty()) {
+                                            put("empty", JsonArray(emptyPaths.map(::JsonPrimitive)))
+                                        }
                                     },
                                 )
                             }
@@ -690,28 +816,30 @@ class ImageGenRepository(
                     )
                 }
                 "genTemplate" -> buildJsonObject {
-                    put(
-                        "availableCharacters",
-                        buildJsonArray {
-                            doc.characters.forEach { c ->
-                                add(
-                                    buildJsonObject {
-                                        put("id", c.id)
-                                        put("name", c.name)
-                                        put("gender", c.gender.wireValue)
-                                        put(
-                                            "blocks",
-                                            buildJsonArray {
-                                                c.blocks.filterNot { it.isFolder }
-                                                    .filterNot { hideNegative && it.isNegative }
-                                                    .forEach { add(JsonPrimitive(it.path)) }
-                                            },
-                                        )
-                                    },
-                                )
-                            }
-                        },
-                    )
+                    if (includeAvailableCharacters) {
+                        put(
+                            "availableCharacters",
+                            buildJsonArray {
+                                doc.characters.forEach { c ->
+                                    add(
+                                        buildJsonObject {
+                                            put("id", c.id)
+                                            put("name", c.name)
+                                            put("gender", c.gender.wireValue)
+                                            put(
+                                                "blocks",
+                                                buildJsonArray {
+                                                    c.blocks.filterNot { it.isFolder }
+                                                        .filterNot { hideNegative && it.isNegative }
+                                                        .forEach { add(JsonPrimitive(it.path)) }
+                                                },
+                                            )
+                                        },
+                                    )
+                                }
+                            },
+                        )
+                    }
                     put(
                         "presets",
                         buildJsonArray {
@@ -729,8 +857,8 @@ class ImageGenRepository(
                                         p.size?.takeIf { it != ImageSizeSpec.Portrait }?.let {
                                             put("size", encodeSize(it))
                                         }
-                                        put("assetPrompt", p.assetPrompt)
-                                        if (!hideNegative && p.assetNegative.isNotEmpty()) {
+                                        if (p.assetPrompt.isNotBlank()) put("assetPrompt", p.assetPrompt)
+                                        if (!hideNegative && p.assetNegative.isNotBlank()) {
                                             put("assetNegative", p.assetNegative)
                                         }
                                         put(
@@ -742,20 +870,15 @@ class ImageGenRepository(
                                                             put("slotId", s.slotId)
                                                             put("gender", s.gender.wireValue)
                                                             put("characterId", s.characterId?.let(::JsonPrimitive) ?: JsonNull)
-                                                            put("blocks", JsonArray(s.blocks.map(::JsonPrimitive)))
-                                                            put("prompt", s.prompt)
-                                                            if (!hideNegative && s.negative.isNotEmpty()) {
+                                                            if (s.blocks.isNotEmpty()) {
+                                                                put("blocks", JsonArray(s.blocks.map(::JsonPrimitive)))
+                                                            }
+                                                            if (s.prompt.isNotBlank()) put("prompt", s.prompt)
+                                                            if (!hideNegative && s.negative.isNotBlank()) {
                                                                 put("negative", s.negative)
                                                             }
                                                             if (s.pos.mode != "auto") {
-                                                                put(
-                                                                    "pos",
-                                                                    buildJsonObject {
-                                                                        put("mode", s.pos.mode)
-                                                                        put("col", s.pos.col)
-                                                                        put("row", s.pos.row)
-                                                                    },
-                                                                )
+                                                                put("pos", "${s.pos.col},${s.pos.row}")
                                                             }
                                                         },
                                                     )
@@ -774,8 +897,8 @@ class ImageGenRepository(
                             buildJsonObject {
                                 put("id", c.id)
                                 put("name", c.name)
-                                put("freePrompt", c.freePrompt)
-                                if (!hideNegative && c.freeNegative.isNotEmpty()) {
+                                if (c.freePrompt.isNotBlank()) put("freePrompt", c.freePrompt)
+                                if (!hideNegative && c.freeNegative.isNotBlank()) {
                                     put("freeNegative", c.freeNegative)
                                 }
                                 put(
@@ -793,43 +916,6 @@ class ImageGenRepository(
                 else -> JsonObject(emptyMap())
             }
             return JsonCodec.encode(payload)
-        }
-
-        private fun encodeBlocksForAi(c: ImageCharacter, hideNegative: Boolean): JsonArray = buildJsonArray {
-            for (b in c.topLevelBlocks()) {
-                if (hideNegative && b.isNegative) continue
-                if (b.isFolder) {
-                    add(
-                        buildJsonObject {
-                            put("name", b.name)
-                            put("type", "folder")
-                            put(
-                                "blocks",
-                                buildJsonArray {
-                                    c.childrenOf(b.name).forEach { child ->
-                                        if (hideNegative && child.isNegative) return@forEach
-                                        add(
-                                            buildJsonObject {
-                                                put("name", child.name)
-                                                if (child.type != ImageBlockType.Prompt) put("type", child.type.wireValue)
-                                                put("text", child.text)
-                                            },
-                                        )
-                                    }
-                                },
-                            )
-                        },
-                    )
-                } else {
-                    add(
-                        buildJsonObject {
-                            put("name", b.name)
-                            if (b.type != ImageBlockType.Prompt) put("type", b.type.wireValue)
-                            put("text", b.text)
-                        },
-                    )
-                }
-            }
         }
 
         private fun parseDocument(root: JsonObject): ImageGenDocument {

@@ -166,6 +166,15 @@ class ApiConnectionClient(
         }
     }
 
+    suspend fun resolveVertexAuth(provider: ProviderConfig): Pair<String, String> {
+        if (!provider.isVertex) error("Vertex AI 프로바이더만 텍스트 채팅을 지원합니다.")
+        val privateKey = secretVault.get(provider.keyId)
+            ?: error("'${provider.name}'의 서비스 계정 JSON이 저장되지 않았어요.")
+        val token = getVertexAccessToken(provider.vertexClientEmail, privateKey)
+        val base = vertexBaseUrl(provider.vertexProjectId, provider.vertexLocation)
+        return base to token
+    }
+
     suspend fun getVertexAccessToken(clientEmail: String, privateKey: String): String {
         if (clientEmail.isBlank() || privateKey.isBlank()) {
             error("Vertex AI: 서비스 계정 JSON에 client_email과 private_key가 필요합니다.")

@@ -1,0 +1,560 @@
+package space.sgu.next.data.workshop
+
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.put
+import space.sgu.next.core.storage.AtomicFileStore
+import space.sgu.next.core.storage.JsonCodec
+import space.sgu.next.core.storage.boolean
+import space.sgu.next.core.storage.longOrNull
+import space.sgu.next.core.storage.objList
+import space.sgu.next.core.storage.string
+import space.sgu.next.core.storage.stringList
+import space.sgu.next.core.storage.stringOrNull
+import space.sgu.next.data.api.ApiCatalog
+import space.sgu.next.data.api.ApiRepository
+import space.sgu.next.data.api.ModelConfig
+import space.sgu.next.data.api.ProviderConfig
+import space.sgu.next.data.background.BackgroundWorkRepository
+import space.sgu.next.data.character.CardFields
+import space.sgu.next.data.character.CharacterRepository
+import space.sgu.next.data.image.ImageGenRepository
+import space.sgu.next.data.preset.BuiltinPromptsRepository
+import space.sgu.next.data.preset.PromptPresetRepository
+import space.sgu.next.data.reference.ReferenceActivation
+import space.sgu.next.data.reference.ReferenceKind
+import space.sgu.next.data.reference.ReferenceRepository
+import space.sgu.next.data.settings.SettingsRepository
+import space.sgu.next.data.style.ArtStyleRepository
+import java.io.File
+import java.util.concurrent.ConcurrentHashMap
+
+/**
+ * Per-character workshop AI chat orchestrator (`files/characters/<id>/workshop.json`).
+ *
+ * Uses the active main processor (Vertex AI + optional fallback), assembles the active prompt preset
+ * with 3-way roles, chat ranges, cache points, active references, and field permissions, then parses
+ * and applies full-overwrite card edits (`op: "set"`) and image `add`/`patch` edits.
+ */
+class WorkshopRepository(
+    private val charactersRoot: File,
+    private val characterRepository: CharacterRepository,
+    private val imageGenRepository: ImageGenRepository,
+    private val referenceRepository: ReferenceRepository,
+    private val settingsRepository: SettingsRepository,
+    private val apiRepository: ApiRepository,
+    private val promptPresetRepository: PromptPresetRepository,
+    private val builtinPromptsRepository: BuiltinPromptsRepository,
+    private val artStyleRepository: ArtStyleRepository,
+    private val backgroundWorkRepository: BackgroundWorkRepository,
+    private val vertexChatClient: VertexChatClient,
+    private val scope: CoroutineScope,
+) {
+    private val sessionFlows = ConcurrentHashMap<String, MutableStateFlow<WorkshopSession>>()
+    private val liveFlows = ConcurrentHashMap<String, MutableStateFlow<WorkshopLiveState>>()
+    private val activeJobs = ConcurrentHashMap<String, Job>()
+    private val locks = ConcurrentHashMap<String, Mutex>()
+
+    private fun mutexFor(characterId: String): Mutex =
+        locks.computeIfAbsent(characterId) { Mutex() }
+
+    private fun workshopFile(characterId: String): File =
+        File(File(charactersRoot, characterId), "workshop.json")
+
+    fun sessionFor(characterId: String): StateFlow<WorkshopSession> =
+        sessionFlows.computeIfAbsent(characterId) { MutableStateFlow(WorkshopSession()) }.asStateFlow()
+
+    fun liveFor(characterId: String): StateFlow<WorkshopLiveState> =
+        liveFlows.computeIfAbsent(characterId) { MutableStateFlow(WorkshopLiveState()) }.asStateFlow()
+
+    suspend fun load(characterId: String): WorkshopSession = mutexFor(characterId).withLock {
+        val raw = AtomicFileStore.readTextOrNull(workshopFile(characterId))
+        val root = JsonCodec.parseObjectOrNull(raw) ?: JsonObject(emptyMap())
+        val session = parseSession(root)
+        sessionFlows.computeIfAbsent(characterId) { MutableStateFlow(session) }.value = session
+        session
+    }
+
+    suspend fun setPresetId(characterId: String, presetId: String?) {
+        mutateSession(characterId) { it.copy(presetId = presetId) }
+    }
+
+    suspend fun toggleViewField(characterId: String, fieldId: String) {
+        mutateSession(characterId) { s ->
+            val next = if (fieldId in s.viewFields) s.viewFields - fieldId else s.viewFields + fieldId
+            s.copy(viewFields = next)
+        }
+    }
+
+    suspend fun toggleEditField(characterId: String, fieldId: String) {
+        mutateSession(characterId) { s ->
+            val next = if (fieldId in s.editFields) s.editFields - fieldId else s.editFields + fieldId
+            val nextView = if (fieldId in next) s.viewFields + fieldId else s.viewFields
+            s.copy(viewFields = nextView, editFields = next)
+        }
+    }
+
+    suspend fun toggleReference(characterId: String, refId: String) {
+        mutateSession(characterId) { s ->
+            val next = if (refId in s.enabledRefIds) s.enabledRefIds - refId else s.enabledRefIds + refId
+            s.copy(enabledRefIds = next)
+        }
+    }
+
+    suspend fun clearTurns(characterId: String) {
+        mutateSession(characterId) { it.copy(turns = emptyList()) }
+    }
+
+    suspend fun undoTurn(characterId: String, turnId: String): Boolean {
+        val session = load(characterId)
+        val turn = session.turns.firstOrNull { it.id == turnId } ?: return false
+        val restorable = turn.edits.filter { !it.rejected && it.beforeCardSnapshot != null }
+        if (restorable.isEmpty()) return false
+
+        characterRepository.updateCardData(characterId) { data ->
+            var cur = data
+            for (edit in restorable.asReversed()) {
+                val snap = edit.beforeCardSnapshot ?: continue
+                cur = CardWorkshopBridge.restoreDataSnapshot(cur, edit.field, snap)
+            }
+            cur
+        }
+
+        mutateSession(characterId) { s ->
+            s.copy(
+                turns = s.turns.map { t ->
+                    if (t.id != turnId) t
+                    else t.copy(edits = t.edits.map { it.copy(rejected = true) })
+                },
+            )
+        }
+        return true
+    }
+
+    suspend fun previewPrompt(characterId: String, draftCommand: String): AssembledPrompt {
+        val session = load(characterId)
+        val assembled = assembleForTurn(characterId, session, draftCommand.ifBlank { "(미리보기 입력)" })
+        val api = apiRepository.state.value
+        val model = api.model(api.processors.mainModelId)
+        val provider = model?.let { api.provider(it.providerId) }
+        return if (provider != null) {
+            assembled.copy(
+                messages = PromptAssembler.applyProviderFlags(
+                    messages = assembled.messages,
+                    firstSystem = provider.firstSystem,
+                    alternateRole = provider.altRole,
+                ),
+            )
+        } else {
+            assembled
+        }
+    }
+
+    fun cancel(characterId: String) {
+        activeJobs.remove(characterId)?.cancel()
+        setLive(characterId, WorkshopLiveState())
+    }
+
+    fun sendCommand(characterId: String, rawCommand: String) {
+        val command = rawCommand.trim()
+        if (command.isEmpty()) return
+        if (activeJobs[characterId]?.isActive == true) return
+
+        val job = scope.launch {
+            val startedAt = System.currentTimeMillis()
+            val charName = characterRepository.state.value.items.firstOrNull { it.id == characterId }?.name ?: "캐릭터"
+            try {
+                setLive(
+                    characterId,
+                    WorkshopLiveState(running = true, phase = "프롬프트 조립 중", activeCommand = command),
+                )
+
+                val api = apiRepository.state.value
+                val primaryModel = api.model(api.processors.mainModelId)
+                    ?: error("메인 프로세서 모델이 지정되지 않았습니다. 설정 › 프로세서 배정에서 모델을 선택해 주세요.")
+                val primaryProvider = api.provider(primaryModel.providerId)
+                    ?: error("메인 모델에 연결된 프로바이더를 찾을 수 없습니다.")
+                val fallbackModel = api.model(api.processors.mainFallbackModelId)
+                val fallbackProvider = fallbackModel?.let { api.provider(it.providerId) }
+
+                val session = load(characterId)
+                val assembled = assembleForTurn(characterId, session, command)
+
+                val (usedModel, chatResult, effectivePrefill) = backgroundWorkRepository.withJob(
+                    id = "ws_$characterId",
+                    title = "$charName 작업실 응답 중",
+                    detail = primaryModel.name,
+                ) {
+                    setLive(
+                        characterId,
+                        WorkshopLiveState(
+                            running = true,
+                            phase = "${primaryModel.name} 응답 수신 중",
+                            activeCommand = command,
+                        ),
+                    )
+                    runWithFallback(
+                        characterId = characterId,
+                        command = command,
+                        assembled = assembled,
+                        primary = primaryProvider to primaryModel,
+                        fallback = if (fallbackProvider != null && fallbackModel != null) fallbackProvider to fallbackModel else null,
+                    )
+                }
+
+                val parsed = PromptPresetRepository.parseMainOutput(chatResult.text, effectivePrefill)
+                val appliedEdits = applyParsedEdits(characterId, session.editFields, parsed.editsJson)
+
+                val turn = WorkshopTurn(
+                    id = CardFields.shortId("t", session.turns.map { it.id }),
+                    command = command,
+                    response = parsed.message.ifBlank { chatResult.text.trim() },
+                    edits = appliedEdits,
+                    status = "done",
+                    modelName = usedModel.name,
+                    inputTokens = chatResult.inputTokens,
+                    outputTokens = chatResult.outputTokens,
+                    elapsedMs = System.currentTimeMillis() - startedAt,
+                    createdAt = System.currentTimeMillis(),
+                )
+                mutateSession(characterId) { s -> s.copy(turns = s.turns + turn) }
+                setLive(characterId, WorkshopLiveState())
+            } catch (ce: CancellationException) {
+                setLive(characterId, WorkshopLiveState())
+                throw ce
+            } catch (t: Throwable) {
+                val errMsg = t.message ?: t.javaClass.simpleName
+                val errTurn = WorkshopTurn(
+                    id = CardFields.shortId("t"),
+                    command = command,
+                    response = "",
+                    status = "error",
+                    error = errMsg,
+                    elapsedMs = System.currentTimeMillis() - startedAt,
+                    createdAt = System.currentTimeMillis(),
+                )
+                runCatching { mutateSession(characterId) { s -> s.copy(turns = s.turns + errTurn) } }
+                setLive(characterId, WorkshopLiveState(error = errMsg))
+            } finally {
+                activeJobs.remove(characterId)
+            }
+        }
+        activeJobs[characterId] = job
+    }
+
+    private suspend fun runWithFallback(
+        characterId: String,
+        command: String,
+        assembled: AssembledPrompt,
+        primary: Pair<ProviderConfig, ModelConfig>,
+        fallback: Pair<ProviderConfig, ModelConfig>?,
+    ): Triple<ModelConfig, VertexChatResult, String?> {
+        suspend fun invokeModel(provider: ProviderConfig, model: ModelConfig): Pair<VertexChatResult, String?> {
+            var msgs = assembled.messages
+            var prefill = assembled.prefill
+            val jsonMode = assembled.hasOutputFormat && prefill == null
+            val rawBuf = StringBuilder()
+            val thoughtBuf = StringBuilder()
+
+            fun onDelta(chunk: String) {
+                rawBuf.append(chunk)
+                val display = PromptPresetRepository.extractStreamingMessage(rawBuf.toString(), prefill)
+                setLive(
+                    characterId,
+                    WorkshopLiveState(
+                        running = true,
+                        phase = "${model.name} 스트리밍 중",
+                        activeCommand = command,
+                        streamingMessage = display.ifEmpty { rawBuf.toString().take(400) },
+                        streamingReasoning = thoughtBuf.toString(),
+                    ),
+                )
+            }
+
+            fun onThought(chunk: String) {
+                thoughtBuf.append(chunk)
+                setLive(
+                    characterId,
+                    liveFor(characterId).value.copy(streamingReasoning = thoughtBuf.toString()),
+                )
+            }
+
+            return try {
+                vertexChatClient.chat(
+                    provider = provider,
+                    model = model,
+                    messages = msgs,
+                    jsonMode = jsonMode,
+                    onDelta = ::onDelta,
+                    onReasoning = ::onThought,
+                ) to prefill
+            } catch (e: VertexChatException) {
+                // Retry once if the model rejects ending on a bot prefill message
+                if (prefill != null && (e.statusCode == 400 || e.message.contains("prefill", ignoreCase = true))) {
+                    rawBuf.clear()
+                    thoughtBuf.clear()
+                    msgs = msgs + PromptMessage("user", builtinPromptsRepository.get("main.prefillContinue"))
+                    prefill = null
+                    vertexChatClient.chat(
+                        provider = provider,
+                        model = model,
+                        messages = msgs,
+                        jsonMode = assembled.hasOutputFormat,
+                        onDelta = ::onDelta,
+                        onReasoning = ::onThought,
+                    ) to null
+                } else {
+                    throw e
+                }
+            }
+        }
+
+        return try {
+            val (res, pre) = invokeModel(primary.first, primary.second)
+            Triple(primary.second, res, pre)
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (t: Throwable) {
+            if (fallback == null) throw t
+            setLive(
+                characterId,
+                WorkshopLiveState(
+                    running = true,
+                    phase = "폴백 모델(${fallback.second.name}) 재시도 중",
+                    activeCommand = command,
+                ),
+            )
+            val (res, pre) = invokeModel(fallback.first, fallback.second)
+            Triple(fallback.second, res, pre)
+        }
+    }
+
+    private suspend fun assembleForTurn(
+        characterId: String,
+        session: WorkshopSession,
+        command: String,
+    ): AssembledPrompt {
+        val card = characterRepository.readCard(characterId) ?: JsonObject(emptyMap())
+        val imageDoc = imageGenRepository.load(characterId)
+        val presetsState = promptPresetRepository.state.value
+        val preset = session.presetId?.let { id -> presetsState.presets.firstOrNull { it.id == id } }
+            ?: presetsState.activePreset
+        val blocks = preset?.blocks ?: PromptPresetRepository.defaultBlocks()
+
+        val hideNegative = artStyleRepository.currentStyle.value.model == "nai-diffusion-5-full-medium"
+        val userName = settingsRepository.raw.value.string("userName")
+
+        // Active references = always-on global references + character-enabled references
+        val refItems = referenceRepository.state.value.items
+        val activeRefs = refItems.filter { item ->
+            (item.kind == ReferenceKind.Text || item.kind == ReferenceKind.Persona) &&
+                (item.activation == ReferenceActivation.Always || item.id in session.enabledRefIds)
+        }.map { item ->
+            LoadedReferenceContent(
+                id = item.id,
+                name = item.name,
+                kind = item.kind.wireValue,
+                note = item.note,
+                text = referenceRepository.readTextContent(item.id),
+            )
+        }
+
+        return PromptAssembler.assemble(
+            PromptAssembler.Input(
+                blocks = blocks,
+                card = card,
+                imageDoc = imageDoc,
+                hideImageNegative = hideNegative,
+                viewFields = session.viewFields,
+                editFields = session.editFields,
+                references = activeRefs,
+                turns = session.turns,
+                currentCommand = command,
+                userName = userName,
+                builtin = builtinPromptsRepository,
+            ),
+        )
+    }
+
+    private suspend fun applyParsedEdits(
+        characterId: String,
+        allowedEditFields: Set<String>,
+        editsJson: JsonArray,
+    ): List<WorkshopAppliedEdit> {
+        if (editsJson.isEmpty()) return emptyList()
+        val applied = mutableListOf<WorkshopAppliedEdit>()
+        val cardEdits = mutableListOf<Pair<String, kotlinx.serialization.json.JsonElement?>>()
+        val snapshots = mutableMapOf<String, kotlinx.serialization.json.JsonElement>()
+
+        for (el in editsJson) {
+            val obj = el as? JsonObject ?: continue
+            val field = obj.string("field")
+            val op = obj.string("op").ifBlank { "set" }
+            if (field.isBlank() || field !in allowedEditFields) continue
+            val spec = WorkshopFields.byId[field] ?: continue
+
+            if (spec.kind == "gen") {
+                val res = imageGenRepository.applyAiEdit(
+                    characterId = characterId,
+                    field = field,
+                    op = op,
+                    targetId = obj.stringOrNull("id"),
+                    value = obj["value"] as? JsonObject,
+                )
+                res.onSuccess { summary ->
+                    applied.add(WorkshopAppliedEdit(field = field, op = op, summary = summary))
+                }
+            } else {
+                cardEdits.add(field to obj["value"])
+            }
+        }
+
+        if (cardEdits.isNotEmpty()) {
+            characterRepository.updateCardData(characterId) { initialData ->
+                var cur = initialData
+                for ((field, value) in cardEdits) {
+                    if (field !in snapshots) {
+                        snapshots[field] = CardWorkshopBridge.snapshotDataField(cur, field)
+                    }
+                    cur = CardWorkshopBridge.applyDataEdit(cur, field, value)
+                }
+                cur
+            }
+            for ((field, _) in cardEdits) {
+                applied.add(
+                    WorkshopAppliedEdit(
+                        field = field,
+                        op = "set",
+                        summary = "${WorkshopFields.labelOf(field)} 덮어쓰기",
+                        beforeCardSnapshot = snapshots[field],
+                    ),
+                )
+            }
+        }
+
+        return applied
+    }
+
+    private fun setLive(characterId: String, state: WorkshopLiveState) {
+        liveFlows.computeIfAbsent(characterId) { MutableStateFlow(state) }.value = state
+    }
+
+    private suspend fun mutateSession(
+        characterId: String,
+        transform: (WorkshopSession) -> WorkshopSession,
+    ): WorkshopSession = mutexFor(characterId).withLock {
+        val file = workshopFile(characterId)
+        val current = sessionFlows[characterId]?.value ?: run {
+            val raw = AtomicFileStore.readTextOrNull(file)
+            parseSession(JsonCodec.parseObjectOrNull(raw) ?: JsonObject(emptyMap()))
+        }
+        val next = transform(current)
+        val encoded = serializeSession(next)
+        AtomicFileStore.writeTextAtomic(file, JsonCodec.encode(encoded))
+        val saved = next.copy(rawRoot = encoded)
+        sessionFlows.computeIfAbsent(characterId) { MutableStateFlow(saved) }.value = saved
+        saved
+    }
+
+    private fun parseSession(root: JsonObject): WorkshopSession {
+        val viewFields = if ("viewFields" in root) {
+            root.stringList("viewFields").toSet()
+        } else {
+            WorkshopFields.defaultViewIds
+        }
+        val editFields = if ("editFields" in root) {
+            root.stringList("editFields").toSet()
+        } else {
+            WorkshopFields.defaultEditIds
+        }
+        val enabledRefs = root.stringList("enabledRefIds").toSet()
+        val turns = root.objList("turns").map { to ->
+            val edits = to.objList("edits").map { eo ->
+                WorkshopAppliedEdit(
+                    field = eo.string("field"),
+                    op = eo.string("op").ifBlank { "set" },
+                    summary = eo.string("summary").ifBlank { WorkshopFields.labelOf(eo.string("field")) },
+                    rejected = eo.boolean("rejected"),
+                    beforeCardSnapshot = eo["before"]?.takeUnless { it is JsonNull },
+                )
+            }
+            WorkshopTurn(
+                id = to.string("id").ifBlank { CardFields.shortId("t") },
+                command = to.string("command"),
+                response = to.string("response"),
+                edits = edits,
+                status = to.string("status").ifBlank { "done" },
+                error = to.stringOrNull("error"),
+                modelName = to.string("modelName"),
+                inputTokens = (to["inputTokens"] as? JsonPrimitive)?.intOrNull,
+                outputTokens = (to["outputTokens"] as? JsonPrimitive)?.intOrNull,
+                elapsedMs = to.longOrNull("elapsedMs") ?: 0L,
+                createdAt = to.longOrNull("createdAt") ?: 0L,
+            )
+        }
+        return WorkshopSession(
+            presetId = root.stringOrNull("presetId")?.takeIf(String::isNotBlank),
+            viewFields = viewFields,
+            editFields = editFields,
+            enabledRefIds = enabledRefs,
+            turns = turns,
+            rawRoot = root,
+        )
+    }
+
+    private fun serializeSession(session: WorkshopSession): JsonObject {
+        val root = session.rawRoot.toMutableMap()
+        if (session.presetId != null) {
+            root["presetId"] = JsonPrimitive(session.presetId)
+        } else {
+            root.remove("presetId")
+        }
+        root["viewFields"] = JsonArray(session.viewFields.map(::JsonPrimitive))
+        root["editFields"] = JsonArray(session.editFields.map(::JsonPrimitive))
+        root["enabledRefIds"] = JsonArray(session.enabledRefIds.map(::JsonPrimitive))
+        root["turns"] = JsonArray(
+            session.turns.map { t ->
+                buildJsonObject {
+                    put("id", t.id)
+                    put("command", t.command)
+                    put("response", t.response)
+                    put("status", t.status)
+                    t.error?.let { put("error", it) }
+                    if (t.modelName.isNotBlank()) put("modelName", t.modelName)
+                    t.inputTokens?.let { put("inputTokens", it) }
+                    t.outputTokens?.let { put("outputTokens", it) }
+                    if (t.elapsedMs > 0L) put("elapsedMs", t.elapsedMs)
+                    put("createdAt", t.createdAt)
+                    put(
+                        "edits",
+                        JsonArray(
+                            t.edits.map { e ->
+                                buildJsonObject {
+                                    put("field", e.field)
+                                    put("op", e.op)
+                                    put("summary", e.summary)
+                                    if (e.rejected) put("rejected", true)
+                                    e.beforeCardSnapshot?.let { put("before", it) }
+                                }
+                            },
+                        ),
+                    )
+                }
+            },
+        )
+        return JsonObject(root)
+    }
+}

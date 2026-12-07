@@ -112,6 +112,10 @@ fun CharacterEditorScreen(
     characterId: String,
     repository: CharacterRepository,
     imageGenRepository: space.sgu.next.data.image.ImageGenRepository,
+    workshopRepository: space.sgu.next.data.workshop.WorkshopRepository,
+    apiRepository: space.sgu.next.data.api.ApiRepository,
+    promptPresetRepository: space.sgu.next.data.preset.PromptPresetRepository,
+    referenceRepository: space.sgu.next.data.reference.ReferenceRepository,
     thumbnailCache: ThumbnailCache,
     onOpenCharacter: (String) -> Unit,
     onBack: () -> Unit,
@@ -302,10 +306,12 @@ fun CharacterEditorScreen(
                 )
             } else {
                 when (EditorTab.entries[selectedTabIndex.coerceIn(0, EditorTab.entries.lastIndex)]) {
-                    EditorTab.Workshop -> EmptyPlaceholder(
-                        icon = Icons.Filled.AutoAwesome,
-                        title = "작업실 (준비 중)",
-                        description = "다음 단계에서 Vertex AI 기반 작업실 대화·편집 기능을 붙일 예정입니다.",
+                    EditorTab.Workshop -> space.sgu.next.ui.workshop.WorkshopTab(
+                        characterId = characterId,
+                        workshopRepository = workshopRepository,
+                        apiRepository = apiRepository,
+                        promptPresetRepository = promptPresetRepository,
+                        referenceRepository = referenceRepository,
                     )
 
                     EditorTab.Character -> CharacterBasicContent(

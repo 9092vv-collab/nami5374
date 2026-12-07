@@ -58,6 +58,23 @@ class AppContainer(
         scope = appScope,
     )
     val apiConnectionClient: ApiConnectionClient = ApiConnectionClient(secretVault)
+    val vertexChatClient: space.sgu.next.data.workshop.VertexChatClient =
+        space.sgu.next.data.workshop.VertexChatClient(apiConnectionClient)
+    val workshopRepository: space.sgu.next.data.workshop.WorkshopRepository =
+        space.sgu.next.data.workshop.WorkshopRepository(
+            charactersRoot = File(filesDir, "characters"),
+            characterRepository = characterRepository,
+            imageGenRepository = imageGenRepository,
+            referenceRepository = referenceRepository,
+            settingsRepository = settingsRepository,
+            apiRepository = apiRepository,
+            promptPresetRepository = promptPresetRepository,
+            builtinPromptsRepository = builtinPromptsRepository,
+            artStyleRepository = artStyleRepository,
+            backgroundWorkRepository = backgroundWorkRepository,
+            vertexChatClient = vertexChatClient,
+            scope = appScope,
+        )
     val backupRepository: BackupRepository = BackupRepository(
         filesDir = filesDir,
         characterRepository = characterRepository,

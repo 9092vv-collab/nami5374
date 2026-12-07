@@ -228,5 +228,22 @@ class ReferenceRepository(
         )
     }
 
+    suspend fun readTextContent(itemId: String): String = withContext(Dispatchers.IO) {
+        if (!rootDir.exists() || !rootDir.isDirectory) return@withContext ""
+        val rawItem = readRawObjects("index.json").firstOrNull { it.string("id") == itemId }
+        val fileName = rawItem?.stringOrNull("file")?.takeIf(String::isNotBlank)
+            ?: rawItem?.stringOrNull("ext")?.takeIf(String::isNotBlank)?.let { "$itemId.$it" }
+            ?: "$itemId.txt"
+        val candidate = File(rootDir, fileName)
+        if (candidate.exists() && candidate.isFile) {
+            return@withContext AtomicFileStore.readTextOrNull(candidate).orEmpty()
+        }
+        val fallback = File(rootDir, "$itemId.txt")
+        if (fallback.exists() && fallback.isFile) {
+            return@withContext AtomicFileStore.readTextOrNull(fallback).orEmpty()
+        }
+        rawItem?.stringOrNull("text") ?: rawItem?.stringOrNull("content") ?: ""
+    }
+
     private fun normalizeKey(text: String): String = text.trim().lowercase()
 }
