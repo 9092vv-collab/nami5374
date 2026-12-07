@@ -155,15 +155,15 @@ class BackupRepository(
         val settingsDir = File(filesDir, "settings")
         val tplArray = (obj["_templates"] as? JsonArray)?.mapNotNull { it as? JsonObject }
         if (tplArray != null) {
-            AtomicFileStore.writeTextAtomic(File(settingsDir, "templates.json"), JsonCodec.encode(JsonArray(tplArray)))
+            writeLibraryItems(File(settingsDir, "templates.json"), tplArray)
         }
         val styleArray = (obj["_styles"] as? JsonArray)?.mapNotNull { it as? JsonObject }
         if (styleArray != null) {
-            AtomicFileStore.writeTextAtomic(File(settingsDir, "art-styles.json"), JsonCodec.encode(JsonArray(styleArray)))
+            writeLibraryItems(File(settingsDir, "art-styles.json"), styleArray)
         }
         val savedCharsArray = (obj["_savedChars"] as? JsonArray)?.mapNotNull { it as? JsonObject }
         if (savedCharsArray != null) {
-            AtomicFileStore.writeTextAtomic(File(settingsDir, "saved-characters.json"), JsonCodec.encode(JsonArray(savedCharsArray)))
+            writeLibraryItems(File(settingsDir, "saved-characters.json"), savedCharsArray)
         }
 
         val settingsKeysToStrip = setOf(
@@ -414,8 +414,16 @@ class BackupRepository(
         return count
     }
 
-    private suspend fun readJsonArray(file: File): JsonArray =
-        JsonCodec.parseArrayOrNull(AtomicFileStore.readTextOrNull(file)) ?: JsonArray(emptyList())
+    private suspend fun readJsonArray(file: File): JsonArray {
+        val raw = AtomicFileStore.readTextOrNull(file) ?: return JsonArray(emptyList())
+        JsonCodec.parseArrayOrNull(raw)?.let { return it }
+        val obj = JsonCodec.parseObjectOrNull(raw)
+        return (obj?.get("items") as? JsonArray) ?: JsonArray(emptyList())
+    }
+
+    private suspend fun writeLibraryItems(file: File, items: List<JsonObject>) {
+        AtomicFileStore.writeTextAtomic(file, JsonCodec.encode(JsonObject(mapOf("items" to JsonArray(items)))))
+    }
 
     private suspend fun readJsonObjects(file: File): List<JsonObject> =
         readJsonArray(file).mapNotNull { it as? JsonObject }

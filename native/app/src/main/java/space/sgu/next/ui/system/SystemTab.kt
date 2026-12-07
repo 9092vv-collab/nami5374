@@ -1,0 +1,92 @@
+package space.sgu.next.ui.system
+
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.CollectionsBookmark
+import androidx.compose.material.icons.outlined.Palette
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.rememberTopAppBarState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.unit.dp
+import space.sgu.next.data.api.ApiCatalog
+import space.sgu.next.data.reference.ReferenceRepository
+import space.sgu.next.data.style.ArtStyleRepository
+import space.sgu.next.ui.components.GroupedCardRow
+import space.sgu.next.ui.components.NamiTopBar
+import space.sgu.next.ui.components.SectionHeader
+import space.sgu.next.ui.theme.NamiColors
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SystemTab(
+    artStyleRepository: ArtStyleRepository,
+    referenceRepository: ReferenceRepository,
+    onOpenArtStyle: () -> Unit,
+    onOpenReferences: () -> Unit,
+) {
+    val currentStyle by artStyleRepository.currentStyle.collectAsState()
+    val styleLibrary by artStyleRepository.library.collectAsState()
+    val refs by referenceRepository.state.collectAsState()
+
+    val modelLabel = ApiCatalog.novelAiImageModels.firstOrNull { it.id == currentStyle.model }?.label
+        ?: currentStyle.model
+    val styleSubtitle = "$modelLabel · 저장된 그림체 ${styleLibrary.presets.size}개"
+    val refSubtitle = buildString {
+        append("${refs.items.size}개 · 폴더 ${refs.folders.size}개")
+        if (refs.duplicates.hasDuplicates) {
+            append(" · 중복 ${refs.duplicates.total}개 감지됨")
+        }
+    }
+
+    val scrollBehavior = TopAppBarDefaults.enterAlwaysScrollBehavior(rememberTopAppBarState())
+
+    Scaffold(
+        containerColor = NamiColors.Bg,
+        modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
+        topBar = {
+            NamiTopBar(
+                title = "시스템",
+                subtitle = "앱 공용 데이터 및 처리 설정",
+                scrollBehavior = scrollBehavior,
+            )
+        },
+    ) { pad ->
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(top = pad.calculateTopPadding()),
+            contentPadding = PaddingValues(bottom = 40.dp),
+        ) {
+            item(key = "sec_system") { SectionHeader("공용 자산 · 설정") }
+            item(key = "row_style") {
+                GroupedCardRow(
+                    index = 0,
+                    total = 2,
+                    title = "그림체 설정",
+                    subtitle = styleSubtitle,
+                    icon = Icons.Outlined.Palette,
+                    onClick = onOpenArtStyle,
+                )
+            }
+            item(key = "row_refs") {
+                GroupedCardRow(
+                    index = 1,
+                    total = 2,
+                    title = "참고자료",
+                    subtitle = refSubtitle,
+                    icon = Icons.Outlined.CollectionsBookmark,
+                    onClick = onOpenReferences,
+                )
+            }
+        }
+    }
+}

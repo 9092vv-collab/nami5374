@@ -13,6 +13,7 @@ import space.sgu.next.data.character.CharacterRepository
 import space.sgu.next.data.drive.GoogleDriveService
 import space.sgu.next.data.reference.ReferenceRepository
 import space.sgu.next.data.settings.SettingsRepository
+import space.sgu.next.data.style.ArtStyleRepository
 import java.io.File
 
 /**
@@ -28,6 +29,11 @@ class AppContainer(
     val characterRepository: CharacterRepository = CharacterRepository(File(filesDir, "characters"))
     val referenceRepository: ReferenceRepository = ReferenceRepository(File(filesDir, "references"))
     val settingsRepository: SettingsRepository = SettingsRepository(File(filesDir, "settings.json"))
+    val artStyleRepository: ArtStyleRepository = ArtStyleRepository(
+        libraryFile = File(File(filesDir, "settings"), "art-styles.json"),
+        settingsRepository = settingsRepository,
+        scope = appScope,
+    )
     val apiRepository: ApiRepository = ApiRepository(
         settingsRepository = settingsRepository,
         secretVault = secretVault,
@@ -51,6 +57,7 @@ class AppContainer(
         appScope.launch { characterRepository.refresh() }
         appScope.launch { referenceRepository.refresh() }
         appScope.launch { settingsRepository.load() }
+        appScope.launch { artStyleRepository.refresh() }
         appScope.launch { secretVault.loadIfNeeded() }
         appScope.launch { googleDriveService.refreshState() }
     }

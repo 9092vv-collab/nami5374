@@ -440,9 +440,6 @@ private fun CharacterBasicContent(
     onOpenSub: (EditorSubScreen) -> Unit,
 ) {
     var name by remember(characterId, data) { mutableStateOf(CardCodec.getString(data, CardFields.NAME)) }
-    var nickname by remember(characterId, data) { mutableStateOf(CardCodec.getString(data, CardFields.NICKNAME)) }
-    var creator by remember(characterId, data) { mutableStateOf(CardCodec.getString(data, CardFields.CREATOR)) }
-    var version by remember(characterId, data) { mutableStateOf(CardCodec.getString(data, CardFields.VERSION)) }
 
     var showLoreSettings by remember { mutableStateOf(false) }
     var newLoreFolderDialog by remember { mutableStateOf(false) }
@@ -466,10 +463,7 @@ private fun CharacterBasicContent(
     val recursiveScan = CardFields.bool(loreBook, "recursive_scanning")
     val fullWordMatch = CardFields.bool(loreBook, "full_word_matching")
 
-    val metaDirty = name != CardCodec.getString(data, CardFields.NAME) ||
-        nickname != CardCodec.getString(data, CardFields.NICKNAME) ||
-        creator != CardCodec.getString(data, CardFields.CREATOR) ||
-        version != CardCodec.getString(data, CardFields.VERSION)
+    val nameDirty = name != CardCodec.getString(data, CardFields.NAME)
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -508,59 +502,27 @@ private fun CharacterBasicContent(
                     }
                 }
 
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
                     OutlinedTextField(
                         value = name,
                         onValueChange = { name = it },
-                        label = { Text("캐릭터 이름") },
+                        label = { Text("캐릭터 이름 ({{char}})") },
                         singleLine = true,
                         colors = editorFieldColors(),
                         modifier = Modifier.weight(1f),
                     )
-                    OutlinedTextField(
-                        value = nickname,
-                        onValueChange = { nickname = it },
-                        label = { Text("닉네임 ({{char}})") },
-                        singleLine = true,
-                        colors = editorFieldColors(),
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(
-                        value = creator,
-                        onValueChange = { creator = it },
-                        label = { Text("제작자") },
-                        singleLine = true,
-                        colors = editorFieldColors(),
-                        modifier = Modifier.weight(1f),
-                    )
-                    OutlinedTextField(
-                        value = version,
-                        onValueChange = { version = it },
-                        label = { Text("버전") },
-                        singleLine = true,
-                        colors = editorFieldColors(),
-                        modifier = Modifier.weight(0.6f),
-                    )
-                }
-
-                Button(
-                    enabled = metaDirty,
-                    onClick = {
-                        onMutate { d ->
-                            var next = CardCodec.setAt(d, CardFields.NAME, JsonPrimitive(name.trim()))
-                            next = CardCodec.setAt(next, CardFields.NICKNAME, JsonPrimitive(nickname.trim()))
-                            next = CardCodec.setAt(next, CardFields.CREATOR, JsonPrimitive(creator.trim()))
-                            next = CardCodec.setAt(next, CardFields.VERSION, JsonPrimitive(version.trim()))
-                            next
-                        }
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = NamiColors.Ink, contentColor = Color.White),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text(if (metaDirty) "기본 정보 저장" else "저장됨")
+                    Button(
+                        enabled = nameDirty,
+                        onClick = {
+                            onMutate { d -> CardCodec.setAt(d, CardFields.NAME, JsonPrimitive(name.trim())) }
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = NamiColors.Ink, contentColor = Color.White),
+                    ) {
+                        Text(if (nameDirty) "저장" else "저장됨")
+                    }
                 }
             }
         }
@@ -1108,6 +1070,60 @@ private fun ScriptAndEtcContent(
 
         // ---------- 기타 ----------
         item(key = "sec_etc") { SectionHeader("기타") }
+        item(key = "etc_meta_card") {
+            var nickname by remember(data) { mutableStateOf(CardCodec.getString(data, CardFields.NICKNAME)) }
+            var creator by remember(data) { mutableStateOf(CardCodec.getString(data, CardFields.CREATOR)) }
+            var version by remember(data) { mutableStateOf(CardCodec.getString(data, CardFields.VERSION)) }
+            val metaDirty = nickname != CardCodec.getString(data, CardFields.NICKNAME) ||
+                creator != CardCodec.getString(data, CardFields.CREATOR) ||
+                version != CardCodec.getString(data, CardFields.VERSION)
+
+            Column(Modifier.padding(bottom = 10.dp)) {
+                CardPanel {
+                    OutlinedTextField(
+                        value = nickname,
+                        onValueChange = { nickname = it },
+                        label = { Text("닉네임 (비워 두면 캐릭터 이름 사용)") },
+                        singleLine = true,
+                        colors = editorFieldColors(),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(
+                            value = creator,
+                            onValueChange = { creator = it },
+                            label = { Text("제작자") },
+                            singleLine = true,
+                            colors = editorFieldColors(),
+                            modifier = Modifier.weight(1f),
+                        )
+                        OutlinedTextField(
+                            value = version,
+                            onValueChange = { version = it },
+                            label = { Text("버전") },
+                            singleLine = true,
+                            colors = editorFieldColors(),
+                            modifier = Modifier.weight(0.6f),
+                        )
+                    }
+                    Button(
+                        enabled = metaDirty,
+                        onClick = {
+                            onMutate { d ->
+                                var next = CardCodec.setAt(d, CardFields.NICKNAME, JsonPrimitive(nickname.trim()))
+                                next = CardCodec.setAt(next, CardFields.CREATOR, JsonPrimitive(creator.trim()))
+                                next = CardCodec.setAt(next, CardFields.VERSION, JsonPrimitive(version.trim()))
+                                next
+                            }
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = NamiColors.Ink, contentColor = Color.White),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(if (metaDirty) "닉네임 · 제작자 · 버전 저장" else "저장됨")
+                    }
+                }
+            }
+        }
         item(key = "e_bias") {
             GroupedCardRow(
                 index = 0,

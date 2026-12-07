@@ -54,6 +54,7 @@ import space.sgu.next.data.reference.DuplicateSummary
 import space.sgu.next.data.reference.ReferenceItem
 import space.sgu.next.data.reference.ReferenceKind
 import space.sgu.next.data.reference.ReferenceRepository
+import androidx.activity.compose.BackHandler
 import space.sgu.next.ui.components.EmptyPlaceholder
 import space.sgu.next.ui.components.GroupedCardRow
 import space.sgu.next.ui.components.NamiTopBar
@@ -64,7 +65,11 @@ import space.sgu.next.ui.theme.NamiColors
 fun ReferencesTab(
     repository: ReferenceRepository,
     onSelectReference: (String) -> Unit = {},
+    onBack: (() -> Unit)? = null,
 ) {
+    if (onBack != null) {
+        BackHandler(onBack = onBack)
+    }
     val state by repository.state.collectAsState()
     val scope = rememberCoroutineScope()
     var selectedFolderId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -80,6 +85,7 @@ fun ReferencesTab(
             NamiTopBar(
                 title = "참고자료",
                 subtitle = if (state.items.isEmpty()) null else "총 ${state.items.size}개",
+                onBack = onBack,
                 scrollBehavior = scrollBehavior,
             )
         },

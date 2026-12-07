@@ -46,6 +46,8 @@ import space.sgu.next.ui.settings.ProcessorsScreen
 import space.sgu.next.ui.settings.ProviderDetailScreen
 import space.sgu.next.ui.settings.ProvidersScreen
 import space.sgu.next.ui.settings.SettingsTab
+import space.sgu.next.ui.system.ArtStyleScreen
+import space.sgu.next.ui.system.SystemTab
 import space.sgu.next.ui.theme.NamiColors
 
 enum class MainTab(
@@ -54,12 +56,14 @@ enum class MainTab(
     val selectedIcon: ImageVector,
 ) {
     Characters("캐릭터", Icons.Outlined.People, Icons.Filled.People),
-    References("참고자료", Icons.Outlined.CollectionsBookmark, Icons.Filled.CollectionsBookmark),
+    System("시스템", Icons.Outlined.CollectionsBookmark, Icons.Filled.CollectionsBookmark),
     Settings("설정", Icons.Outlined.Settings, Icons.Filled.Settings),
 }
 
 private sealed interface AppRoute {
     data class CharacterEditor(val characterId: String) : AppRoute
+    data object ArtStyle : AppRoute
+    data object References : AppRoute
     data object DriveBackup : AppRoute
     data object Processors : AppRoute
     data object Providers : AppRoute
@@ -99,6 +103,22 @@ fun MainShell(container: AppContainer) {
                 repository = container.characterRepository,
                 thumbnailCache = container.thumbnailCache,
                 onOpenCharacter = { newId -> replaceTop(AppRoute.CharacterEditor(newId)) },
+                onBack = ::pop,
+            )
+            return
+        }
+        is AppRoute.ArtStyle -> {
+            ArtStyleScreen(
+                artStyleRepository = container.artStyleRepository,
+                apiRepository = container.apiRepository,
+                onOpenProviders = { push(AppRoute.Providers) },
+                onBack = ::pop,
+            )
+            return
+        }
+        is AppRoute.References -> {
+            ReferencesTab(
+                repository = container.referenceRepository,
                 onBack = ::pop,
             )
             return
@@ -170,8 +190,11 @@ fun MainShell(container: AppContainer) {
                 thumbnailCache = container.thumbnailCache,
                 onSelectCharacter = { id -> push(AppRoute.CharacterEditor(id)) },
             )
-            MainTab.References -> ReferencesTab(
-                repository = container.referenceRepository,
+            MainTab.System -> SystemTab(
+                artStyleRepository = container.artStyleRepository,
+                referenceRepository = container.referenceRepository,
+                onOpenArtStyle = { push(AppRoute.ArtStyle) },
+                onOpenReferences = { push(AppRoute.References) },
             )
             MainTab.Settings -> SettingsTab(
                 filesDir = container.filesDir,
