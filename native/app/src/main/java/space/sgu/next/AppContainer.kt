@@ -6,6 +6,8 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import space.sgu.next.core.media.ThumbnailCache
 import space.sgu.next.core.storage.SecretVault
+import space.sgu.next.data.api.ApiConnectionClient
+import space.sgu.next.data.api.ApiRepository
 import space.sgu.next.data.backup.BackupRepository
 import space.sgu.next.data.character.CharacterRepository
 import space.sgu.next.data.drive.GoogleDriveService
@@ -26,6 +28,12 @@ class AppContainer(
     val characterRepository: CharacterRepository = CharacterRepository(File(filesDir, "characters"))
     val referenceRepository: ReferenceRepository = ReferenceRepository(File(filesDir, "references"))
     val settingsRepository: SettingsRepository = SettingsRepository(File(filesDir, "settings.json"))
+    val apiRepository: ApiRepository = ApiRepository(
+        settingsRepository = settingsRepository,
+        secretVault = secretVault,
+        scope = appScope,
+    )
+    val apiConnectionClient: ApiConnectionClient = ApiConnectionClient(secretVault)
     val backupRepository: BackupRepository = BackupRepository(
         filesDir = filesDir,
         characterRepository = characterRepository,

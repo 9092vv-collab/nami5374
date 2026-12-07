@@ -13,6 +13,7 @@ import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.Memory
 import androidx.compose.material.icons.outlined.Shield
+import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -28,6 +29,7 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.unit.dp
 import space.sgu.next.BuildConfig
 import space.sgu.next.core.storage.SecretVault
+import space.sgu.next.data.api.ApiRepository
 import space.sgu.next.data.character.CharacterRepository
 import space.sgu.next.data.drive.GoogleDriveService
 import space.sgu.next.data.reference.ReferenceRepository
@@ -45,16 +47,33 @@ fun SettingsTab(
     characterRepository: CharacterRepository,
     referenceRepository: ReferenceRepository,
     settingsRepository: SettingsRepository,
+    apiRepository: ApiRepository,
     secretVault: SecretVault,
     googleDriveService: GoogleDriveService,
+    onOpenProcessors: () -> Unit,
+    onOpenProviders: () -> Unit,
+    onOpenModels: () -> Unit,
     onOpenDriveBackup: () -> Unit,
 ) {
     val characters by characterRepository.state.collectAsState()
     val references by referenceRepository.state.collectAsState()
     val settings by settingsRepository.summary.collectAsState()
+    val api by apiRepository.state.collectAsState()
     val driveState by googleDriveService.state.collectAsState()
     val secretCount by produceState<Int?>(initialValue = null, key1 = secretVault, key2 = settings) {
         value = secretVault.count()
+    }
+
+    val mainModelName = api.model(api.processors.mainModelId)?.name ?: "미지정"
+    val subLabel = if (api.processors.subDisabled) {
+        "서브 꺼짐"
+    } else {
+        api.model(api.processors.subModelId)?.name?.let { "서브 $it" } ?: "서브 미지정"
+    }
+    val providerSummary = if (api.providers.isEmpty()) {
+        "없음 · 눌러서 추가 (Vertex AI · NovelAI)"
+    } else {
+        "${api.providers.size}개 · " + api.providers.joinToString(", ") { it.name }
     }
 
     val scrollBehavior = TopAppBarDefaults.enterAlwaysScrollBehavior(rememberTopAppBarState())
@@ -75,6 +94,38 @@ fun SettingsTab(
                 .padding(top = pad.calculateTopPadding()),
             contentPadding = PaddingValues(bottom = 40.dp),
         ) {
+            item(key = "sec_exec") { SectionHeader("실행 · API") }
+            item(key = "row_processors") {
+                GroupedCardRow(
+                    index = 0,
+                    total = 3,
+                    title = "프로세서 배정",
+                    subtitle = "메인 $mainModelName · $subLabel",
+                    icon = Icons.Outlined.Tune,
+                    onClick = onOpenProcessors,
+                )
+            }
+            item(key = "row_providers") {
+                GroupedCardRow(
+                    index = 1,
+                    total = 3,
+                    title = "프로바이더",
+                    subtitle = providerSummary,
+                    icon = Icons.Outlined.Key,
+                    onClick = onOpenProviders,
+                )
+            }
+            item(key = "row_models") {
+                GroupedCardRow(
+                    index = 2,
+                    total = 3,
+                    title = "모델",
+                    subtitle = "등록된 모델 ${api.models.size}개",
+                    icon = Icons.Outlined.Memory,
+                    onClick = onOpenModels,
+                )
+            }
+
             item(key = "sec_backup") { SectionHeader("백업 · 연동") }
             item(key = "row_drive") {
                 val subtitle = if (driveState.connected) {
@@ -96,7 +147,7 @@ fun SettingsTab(
             item(key = "row_chars") {
                 GroupedCardRow(
                     index = 0,
-                    total = 4,
+                    total = 3,
                     title = "캐릭터",
                     subtitle = "${characters.items.size}개 · 폴더 ${characters.folders.size}개",
                     icon = Icons.Outlined.Folder,
@@ -105,25 +156,16 @@ fun SettingsTab(
             item(key = "row_refs") {
                 GroupedCardRow(
                     index = 1,
-                    total = 4,
+                    total = 3,
                     title = "참고자료",
                     subtitle = "${references.items.size}개 · 폴더 ${references.folders.size}개",
                     icon = Icons.Outlined.CollectionsBookmark,
                 )
             }
-            item(key = "row_providers") {
-                GroupedCardRow(
-                    index = 2,
-                    total = 4,
-                    title = "프로바이더 · 모델",
-                    subtitle = "프로바이더 ${settings.providerCount}개 · 모델 ${settings.modelCount}개",
-                    icon = Icons.Outlined.Memory,
-                )
-            }
             item(key = "row_secrets") {
                 GroupedCardRow(
-                    index = 3,
-                    total = 4,
+                    index = 2,
+                    total = 3,
                     title = "API 키 보관함",
                     subtitle = secretCount?.let { "암호화된 키 ${it}개 (기존 키스토어 호환)" } ?: "불러오는 중",
                     icon = Icons.Outlined.Key,

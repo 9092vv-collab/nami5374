@@ -28,7 +28,8 @@ import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -38,6 +39,11 @@ import space.sgu.next.AppContainer
 import space.sgu.next.ui.characters.CharactersTab
 import space.sgu.next.ui.references.ReferencesTab
 import space.sgu.next.ui.settings.DriveBackupScreen
+import space.sgu.next.ui.settings.ModelDetailScreen
+import space.sgu.next.ui.settings.ModelsScreen
+import space.sgu.next.ui.settings.ProcessorsScreen
+import space.sgu.next.ui.settings.ProviderDetailScreen
+import space.sgu.next.ui.settings.ProvidersScreen
 import space.sgu.next.ui.settings.SettingsTab
 import space.sgu.next.ui.theme.NamiColors
 
@@ -51,22 +57,82 @@ enum class MainTab(
     Settings("설정", Icons.Outlined.Settings, Icons.Filled.Settings),
 }
 
-private enum class SubScreen {
-    DriveBackup,
+private sealed interface AppRoute {
+    data object DriveBackup : AppRoute
+    data object Processors : AppRoute
+    data object Providers : AppRoute
+    data class ProviderDetail(val providerId: String) : AppRoute
+    data object Models : AppRoute
+    data class ModelDetail(val modelId: String) : AppRoute
 }
 
 @Composable
 fun MainShell(container: AppContainer) {
     val tabs = MainTab.entries
     var selectedIndex by rememberSaveable { mutableIntStateOf(0) }
-    var activeSubScreen by rememberSaveable { mutableStateOf<SubScreen?>(null) }
+    val backStack = remember { mutableStateListOf<AppRoute>() }
 
-    when (activeSubScreen) {
-        SubScreen.DriveBackup -> {
+    fun push(route: AppRoute) {
+        backStack.add(route)
+    }
+
+    fun pop() {
+        if (backStack.isNotEmpty()) {
+            backStack.removeAt(backStack.lastIndex)
+        }
+    }
+
+    when (val current = backStack.lastOrNull()) {
+        is AppRoute.DriveBackup -> {
             DriveBackupScreen(
                 driveService = container.googleDriveService,
                 backupRepository = container.backupRepository,
-                onBack = { activeSubScreen = null },
+                onBack = ::pop,
+            )
+            return
+        }
+        is AppRoute.Processors -> {
+            ProcessorsScreen(
+                apiRepository = container.apiRepository,
+                onOpenProviders = { push(AppRoute.Providers) },
+                onOpenModels = { push(AppRoute.Models) },
+                onBack = ::pop,
+            )
+            return
+        }
+        is AppRoute.Providers -> {
+            ProvidersScreen(
+                apiRepository = container.apiRepository,
+                onOpenProvider = { id -> push(AppRoute.ProviderDetail(id)) },
+                onBack = ::pop,
+            )
+            return
+        }
+        is AppRoute.ProviderDetail -> {
+            ProviderDetailScreen(
+                providerId = current.providerId,
+                apiRepository = container.apiRepository,
+                connectionClient = container.apiConnectionClient,
+                onOpenModel = { mid -> push(AppRoute.ModelDetail(mid)) },
+                onBack = ::pop,
+            )
+            return
+        }
+        is AppRoute.Models -> {
+            ModelsScreen(
+                apiRepository = container.apiRepository,
+                onOpenModel = { mid -> push(AppRoute.ModelDetail(mid)) },
+                onOpenProviders = { push(AppRoute.Providers) },
+                onBack = ::pop,
+            )
+            return
+        }
+        is AppRoute.ModelDetail -> {
+            ModelDetailScreen(
+                modelId = current.modelId,
+                apiRepository = container.apiRepository,
+                connectionClient = container.apiConnectionClient,
+                onBack = ::pop,
             )
             return
         }
@@ -90,9 +156,13 @@ fun MainShell(container: AppContainer) {
                 characterRepository = container.characterRepository,
                 referenceRepository = container.referenceRepository,
                 settingsRepository = container.settingsRepository,
+                apiRepository = container.apiRepository,
                 secretVault = container.secretVault,
                 googleDriveService = container.googleDriveService,
-                onOpenDriveBackup = { activeSubScreen = SubScreen.DriveBackup },
+                onOpenProcessors = { push(AppRoute.Processors) },
+                onOpenProviders = { push(AppRoute.Providers) },
+                onOpenModels = { push(AppRoute.Models) },
+                onOpenDriveBackup = { push(AppRoute.DriveBackup) },
             )
         }
     }
