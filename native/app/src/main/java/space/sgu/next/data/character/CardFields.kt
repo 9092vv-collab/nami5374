@@ -82,6 +82,16 @@ object CardFields {
     fun newId(prefix: String): String =
         "${prefix}_${System.currentTimeMillis().toString(36)}${Random.nextInt(1000, 9999).toString(36)}"
 
+    private const val ID_CHARS = "0123456789abcdefghijklmnopqrstuvwxyz"
+
+    /** 짧은 id: [prefix] + 3자리(숫자·영문 소문자, 46,656가지). [taken]에 있으면 다시 뽑음. */
+    fun shortId(prefix: String, taken: Collection<String> = emptyList()): String {
+        while (true) {
+            val id = prefix + (1..3).map { ID_CHARS[Random.nextInt(ID_CHARS.length)] }.joinToString("")
+            if (id !in taken) return id
+        }
+    }
+
     private fun JsonObject.patch(vararg pairs: Pair<String, JsonElement?>): JsonObject {
         val m = toMutableMap()
         for ((k, v) in pairs) {
@@ -410,7 +420,7 @@ object CardFields {
 
     fun newOnboardingQuestion(number: Int): JsonObject = JsonObject(
         mapOf(
-            "id" to JsonPrimitive(newId("q")),
+            "id" to JsonPrimitive(shortId("q")),
             "title" to JsonPrimitive(""),
             "type" to JsonPrimitive("single"),
             "varName" to JsonPrimitive("q$number"),
@@ -424,9 +434,10 @@ object CardFields {
 
     fun withOnboardingOptions(question: JsonObject, csv: String): JsonObject {
         val old = (question["options"] as? JsonArray)?.mapNotNull { it as? JsonObject } ?: emptyList()
+        val taken = old.map { str(it, "id") }.toMutableSet()
         val options = csv.split(",").map { it.trim() }.filter { it.isNotEmpty() }.mapIndexed { i, label ->
             old.getOrNull(i)?.takeIf { str(it, "label") == label }
-                ?: JsonObject(mapOf("id" to JsonPrimitive(newId("opt")), "label" to JsonPrimitive(label), "value" to JsonPrimitive(label)))
+                ?: JsonObject(mapOf("id" to JsonPrimitive(shortId("o", taken).also { taken += it }), "label" to JsonPrimitive(label), "value" to JsonPrimitive(label)))
         }
         return question.patch("options" to JsonArray(options))
     }

@@ -316,8 +316,13 @@ class CharacterRepository(
     private fun extractTagline(description: String): String =
         description.take(2000).replace(WHITESPACE, " ").trim().take(80)
 
-    private fun newCharacterId(): String =
-        "c${System.currentTimeMillis().toString(36)}${Random.nextInt(100, 999)}"
+    /** 새 세션 id: c + 3자리. 같은 폴더가 이미 있으면 다시 뽑음 (기존 세션의 긴 id는 그대로). */
+    private fun newCharacterId(): String {
+        while (true) {
+            val id = CardFields.shortId("c")
+            if (!characterDir(id).exists()) return id
+        }
+    }
 
     companion object {
         private val WHITESPACE = Regex("\\s+")
