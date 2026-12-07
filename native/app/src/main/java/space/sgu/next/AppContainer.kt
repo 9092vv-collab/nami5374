@@ -13,6 +13,8 @@ import space.sgu.next.data.backup.BackupRepository
 import space.sgu.next.data.character.CharacterRepository
 import space.sgu.next.data.drive.GoogleDriveService
 import space.sgu.next.data.image.ImageGenRepository
+import space.sgu.next.data.image.ImageTemplateRepository
+import space.sgu.next.data.image.NovelAiImageClient
 import space.sgu.next.data.preset.BuiltinPromptsRepository
 import space.sgu.next.data.preset.PromptPresetRepository
 import space.sgu.next.data.reference.ReferenceRepository
@@ -31,7 +33,6 @@ class AppContainer(
 
     val thumbnailCache: ThumbnailCache = ThumbnailCache()
     val characterRepository: CharacterRepository = CharacterRepository(File(filesDir, "characters"))
-    val imageGenRepository: ImageGenRepository = ImageGenRepository(File(filesDir, "characters"))
     val referenceRepository: ReferenceRepository = ReferenceRepository(File(filesDir, "references"))
     val settingsRepository: SettingsRepository = SettingsRepository(File(filesDir, "settings.json"))
     val promptPresetRepository: PromptPresetRepository = PromptPresetRepository(
@@ -55,6 +56,17 @@ class AppContainer(
     val apiRepository: ApiRepository = ApiRepository(
         settingsRepository = settingsRepository,
         secretVault = secretVault,
+        scope = appScope,
+    )
+    val novelAiImageClient: NovelAiImageClient = NovelAiImageClient(apiRepository, secretVault)
+    val imageTemplateRepository: ImageTemplateRepository = ImageTemplateRepository(
+        libraryFile = File(File(filesDir, "settings"), "image-templates.json"),
+    )
+    val imageGenRepository: ImageGenRepository = ImageGenRepository(
+        charactersRoot = File(filesDir, "characters"),
+        novelAiClient = novelAiImageClient,
+        artStyleRepository = artStyleRepository,
+        backgroundWorkRepository = backgroundWorkRepository,
         scope = appScope,
     )
     val apiConnectionClient: ApiConnectionClient = ApiConnectionClient(secretVault)
@@ -93,6 +105,7 @@ class AppContainer(
         appScope.launch { referenceRepository.refresh() }
         appScope.launch { settingsRepository.load() }
         appScope.launch { artStyleRepository.refresh() }
+        appScope.launch { imageTemplateRepository.refresh() }
         appScope.launch { secretVault.loadIfNeeded() }
         appScope.launch { googleDriveService.refreshState() }
     }

@@ -1,10 +1,17 @@
 package space.sgu.next.data.image
 
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -18,13 +25,18 @@ import kotlinx.serialization.json.put
 import space.sgu.next.core.storage.AtomicFileStore
 import space.sgu.next.core.storage.JsonCodec
 import space.sgu.next.core.storage.boolean
+import space.sgu.next.core.storage.longOrNull
 import space.sgu.next.core.storage.obj
 import space.sgu.next.core.storage.objList
 import space.sgu.next.core.storage.string
 import space.sgu.next.core.storage.stringList
 import space.sgu.next.core.storage.stringOrNull
+import space.sgu.next.data.background.BackgroundWorkRepository
+import space.sgu.next.data.character.CardFields
+import space.sgu.next.data.style.ArtStyleRepository
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
+import kotlin.random.Random
 
 /**
  * Per-character image generation repository (`files/characters/<id>/imagegen.json`).
@@ -37,8 +49,14 @@ import java.util.concurrent.ConcurrentHashMap
  */
 class ImageGenRepository(
     private val charactersRoot: File,
+    private val novelAiClient: NovelAiImageClient? = null,
+    private val artStyleRepository: ArtStyleRepository? = null,
+    private val backgroundWorkRepository: BackgroundWorkRepository? = null,
+    private val scope: CoroutineScope? = null,
 ) {
     private val flows = ConcurrentHashMap<String, MutableStateFlow<ImageGenDocument>>()
+    private val progressFlows = ConcurrentHashMap<String, MutableStateFlow<ImageGenProgress>>()
+    private val activeGenJobs = ConcurrentHashMap<String, Job>()
     private val locks = ConcurrentHashMap<String, Mutex>()
 
     private fun mutexFor(characterId: String): Mutex =
@@ -47,8 +65,26 @@ class ImageGenRepository(
     fun imageGenFile(characterId: String): File =
         File(File(charactersRoot, characterId), "imagegen.json")
 
+    fun genDir(characterId: String): File =
+        File(File(charactersRoot, characterId), "gen").apply { mkdirs() }
+
+    fun imageFile(characterId: String, fileName: String): File =
+        File(genDir(characterId), fileName)
+
     fun stateFor(characterId: String): StateFlow<ImageGenDocument> =
         flows.computeIfAbsent(characterId) { MutableStateFlow(ImageGenDocument()) }.asStateFlow()
+
+    fun progressFor(characterId: String): StateFlow<ImageGenProgress> =
+        progressFlows.computeIfAbsent(characterId) { MutableStateFlow(ImageGenProgress()) }.asStateFlow()
+
+    private fun setProgress(characterId: String, progress: ImageGenProgress) {
+        progressFlows.computeIfAbsent(characterId) { MutableStateFlow(progress) }.value = progress
+    }
+
+    fun cancelGeneration(characterId: String) {
+        activeGenJobs.remove(characterId)?.cancel()
+        setProgress(characterId, ImageGenProgress())
+    }
 
     suspend fun load(characterId: String): ImageGenDocument = mutexFor(characterId).withLock {
         val file = imageGenFile(characterId)
@@ -403,9 +439,568 @@ class ImageGenRepository(
 
     /** Deletes a preset (user-only action). */
     suspend fun deletePreset(characterId: String, presetId: String) {
+        deletePresets(characterId, setOf(presetId))
+    }
+
+    /** Deletes only generated images for the selected presets while keeping preset configs intact. */
+    suspend fun deletePresetImagesOnly(characterId: String, presetIds: Set<String>) {
+        if (presetIds.isEmpty()) return
+        val filesToDelete = mutableListOf<String>()
         mutate(characterId) { doc ->
-            doc.copy(presets = doc.presets.filterNot { it.id == presetId })
+            doc.copy(
+                presets = doc.presets.map { p ->
+                    if (p.id !in presetIds) p
+                    else {
+                        p.images.forEach { filesToDelete.add(it.file) }
+                        p.copy(images = emptyList())
+                    }
+                },
+            )
         }
+        withContext(Dispatchers.IO) {
+            filesToDelete.forEach { runCatching { imageFile(characterId, it).delete() } }
+        }
+    }
+
+    /** Deletes selected presets AND their generated image files (user-only action). */
+    suspend fun deletePresets(characterId: String, presetIds: Set<String>) {
+        if (presetIds.isEmpty()) return
+        val filesToDelete = mutableListOf<String>()
+        mutate(characterId) { doc ->
+            doc.presets.filter { it.id in presetIds }.forEach { p ->
+                p.images.forEach { filesToDelete.add(it.file) }
+            }
+            doc.copy(presets = doc.presets.filterNot { it.id in presetIds })
+        }
+        withContext(Dispatchers.IO) {
+            filesToDelete.forEach { runCatching { imageFile(characterId, it).delete() } }
+        }
+    }
+
+    suspend fun updateFreePrompt(
+        characterId: String,
+        imageCharId: String,
+        freePrompt: String? = null,
+        freeNegative: String? = null,
+    ) {
+        mutate(characterId) { doc ->
+            doc.copy(
+                characters = doc.characters.map { c ->
+                    if (c.id != imageCharId) c
+                    else c.copy(
+                        freePrompt = freePrompt ?: c.freePrompt,
+                        freeNegative = freeNegative ?: c.freeNegative,
+                    )
+                },
+            )
+        }
+    }
+
+    suspend fun registerPreviewAsIcon(characterId: String): Boolean {
+        val doc = load(characterId)
+        val preview = doc.previewImage?.takeIf(String::isNotBlank) ?: return false
+        if (!imageFile(characterId, preview).exists()) return false
+        mutate(characterId) { cur ->
+            val nextGallery = if (preview in cur.iconGallery) cur.iconGallery else listOf(preview) + cur.iconGallery
+            cur.copy(iconGallery = nextGallery)
+        }
+        return true
+    }
+
+    suspend fun removeIconFromGallery(characterId: String, fileName: String) {
+        mutate(characterId) { cur ->
+            cur.copy(iconGallery = cur.iconGallery.filterNot { it == fileName })
+        }
+    }
+
+    suspend fun toggleSeedFixed(characterId: String) {
+        mutate(characterId) { cur -> cur.copy(seedFixed = !cur.seedFixed) }
+    }
+
+    suspend fun updatePresetMeta(
+        characterId: String,
+        presetId: String,
+        name: String? = null,
+        imageType: String? = null,
+        size: ImageSizeSpec? = null,
+        assetPrompt: String? = null,
+        assetNegative: String? = null,
+    ) {
+        mutate(characterId) { doc ->
+            doc.copy(
+                presets = doc.presets.map { p ->
+                    if (p.id != presetId) p
+                    else p.copy(
+                        name = name?.trim()?.takeIf(String::isNotEmpty) ?: p.name,
+                        imageType = imageType ?: p.imageType,
+                        size = size ?: p.size,
+                        assetPrompt = assetPrompt ?: p.assetPrompt,
+                        assetNegative = assetNegative ?: p.assetNegative,
+                    )
+                },
+            )
+        }
+    }
+
+    suspend fun addPresetSlot(characterId: String, presetId: String, imageCharId: String) {
+        mutate(characterId) { doc ->
+            val targetChar = doc.characters.firstOrNull { it.id == imageCharId } ?: return@mutate doc
+            val takenSlots = doc.presets.flatMap { it.chars }.map { it.slotId }
+            val defaultBlocks = targetChar.blocks
+                .filter { !it.isFolder && !it.isNegative && it.enabled }
+                .filterNot { isUndressedTop(it.path) || isUndressedBottom(it.path) || ImageGenNames.normalize(it.name) == "보지" }
+                .map { it.path }
+
+            doc.copy(
+                presets = doc.presets.map { p ->
+                    if (p.id != presetId) return@map p
+                    val useCustom = p.chars.any { it.pos.mode == "custom" }
+                    val pos = if (useCustom) firstFreeGridCell(p.chars) else ImageSlotPos()
+                    val slot = ImagePresetSlot(
+                        slotId = ImageGenNames.newSlotId(takenSlots),
+                        gender = targetChar.gender,
+                        characterId = targetChar.id,
+                        blocks = defaultBlocks,
+                        pos = pos,
+                    )
+                    p.copy(chars = p.chars + slot)
+                },
+            )
+        }
+    }
+
+    suspend fun removePresetSlot(characterId: String, presetId: String, slotId: String) {
+        mutate(characterId) { doc ->
+            doc.copy(
+                presets = doc.presets.map { p ->
+                    if (p.id != presetId) p else p.copy(chars = p.chars.filterNot { it.slotId == slotId })
+                },
+            )
+        }
+    }
+
+    /**
+     * Toggles a block on a preset slot while enforcing mutual exclusion:
+     * - Top clothing (`상반신` / `기본의상/상의` / `폴더/상의`) <-> `상반신(탈의)` cannot coexist.
+     * - Bottom clothing (`하반신` / `기본의상/하의` / `폴더/하의`) <-> `하반신(탈의)` cannot coexist.
+     */
+    suspend fun togglePresetSlotBlock(
+        characterId: String,
+        presetId: String,
+        slotId: String,
+        blockPath: String,
+    ) {
+        val normTarget = ImageGenNames.normalizePath(blockPath)
+        mutate(characterId) { doc ->
+            doc.copy(
+                presets = doc.presets.map { p ->
+                    if (p.id != presetId) return@map p
+                    p.copy(
+                        chars = p.chars.map { slot ->
+                            if (slot.slotId != slotId) return@map slot
+                            val exists = slot.blocks.any { ImageGenNames.normalizePath(it) == normTarget }
+                            val nextBlocks = if (exists) {
+                                slot.blocks.filterNot { ImageGenNames.normalizePath(it) == normTarget }
+                            } else {
+                                val filtered = slot.blocks.filterNot { existing ->
+                                    (isClothedTop(blockPath) && isUndressedTop(existing)) ||
+                                        (isUndressedTop(blockPath) && isClothedTop(existing)) ||
+                                        (isClothedBottom(blockPath) && isUndressedBottom(existing)) ||
+                                        (isUndressedBottom(blockPath) && isClothedBottom(existing))
+                                }
+                                filtered + blockPath
+                            }
+                            slot.copy(blocks = nextBlocks)
+                        },
+                    )
+                },
+            )
+        }
+    }
+
+    /**
+     * Sets position mode/coordinates for a slot.
+     * Enforces NovelAI rule: if one slot is `custom`, all slots in the preset become `custom`
+     * (with unique grid cells); if `auto`, all slots become `auto`.
+     */
+    suspend fun setPresetSlotPos(
+        characterId: String,
+        presetId: String,
+        slotId: String,
+        mode: String,
+        col: Int = 2,
+        row: Int = 2,
+    ) {
+        mutate(characterId) { doc ->
+            doc.copy(
+                presets = doc.presets.map { p ->
+                    if (p.id != presetId) return@map p
+                    val updatedChars = if (mode == "auto") {
+                        p.chars.map { it.copy(pos = ImageSlotPos("auto", 0, 0)) }
+                    } else {
+                        val occupied = mutableSetOf<Pair<Int, Int>>()
+                        val targetCell = col.coerceIn(0, 4) to row.coerceIn(0, 4)
+                        occupied.add(targetCell)
+                        p.chars.map { slot ->
+                            if (slot.slotId == slotId) {
+                                slot.copy(pos = ImageSlotPos("custom", targetCell.first, targetCell.second))
+                            } else {
+                                val curCell = slot.pos.col.coerceIn(0, 4) to slot.pos.row.coerceIn(0, 4)
+                                val assigned = if (slot.pos.mode == "custom" && curCell !in occupied) {
+                                    curCell
+                                } else {
+                                    findFirstFreeCell(occupied)
+                                }
+                                occupied.add(assigned)
+                                slot.copy(pos = ImageSlotPos("custom", assigned.first, assigned.second))
+                            }
+                        }
+                    }
+                    p.copy(chars = updatedChars)
+                },
+            )
+        }
+    }
+
+    suspend fun updatePresetSlotPrompt(
+        characterId: String,
+        presetId: String,
+        slotId: String,
+        prompt: String? = null,
+        negative: String? = null,
+    ) {
+        mutate(characterId) { doc ->
+            doc.copy(
+                presets = doc.presets.map { p ->
+                    if (p.id != presetId) return@map p
+                    p.copy(
+                        chars = p.chars.map { s ->
+                            if (s.slotId != slotId) s
+                            else s.copy(
+                                prompt = prompt ?: s.prompt,
+                                negative = negative ?: s.negative,
+                            )
+                        },
+                    )
+                },
+            )
+        }
+    }
+
+    suspend fun togglePresetImageSelected(characterId: String, presetId: String, imageId: String) {
+        mutate(characterId) { doc ->
+            doc.copy(
+                presets = doc.presets.map { p ->
+                    if (p.id != presetId) p
+                    else p.copy(
+                        images = p.images.map { im ->
+                            if (im.id == imageId) im.copy(selected = !im.selected) else im
+                        },
+                    )
+                },
+            )
+        }
+    }
+
+    suspend fun deletePresetImage(characterId: String, presetId: String, imageId: String) {
+        var fileToDelete: String? = null
+        mutate(characterId) { doc ->
+            doc.copy(
+                presets = doc.presets.map { p ->
+                    if (p.id != presetId) p
+                    else {
+                        fileToDelete = p.images.firstOrNull { it.id == imageId }?.file
+                        p.copy(images = p.images.filterNot { it.id == imageId })
+                    }
+                },
+            )
+        }
+        fileToDelete?.let { f ->
+            withContext(Dispatchers.IO) { runCatching { imageFile(characterId, f).delete() } }
+        }
+    }
+
+    /**
+     * Applies a saved preset template to this character project:
+     * - Keeps existing character tag blocks untouched.
+     * - Maps template slots by gender onto existing characters (or leaves empty slots when none match).
+     */
+    suspend fun applyTemplate(characterId: String, template: SavedImageTemplate) {
+        mutate(characterId) { doc ->
+            val tplData = template.data
+            val tplChars = tplData.objList("characters")
+            val tplCharById = tplChars.associateBy { it.string("id") }
+
+            // Map template block IDs -> readable path ("name" or "folder/name")
+            val blockPathById = mutableMapOf<String, String>()
+            val tplCharGender = mutableMapOf<String, ImageGender>()
+            for (tc in tplChars) {
+                val tcid = tc.string("id")
+                val tBlocks = tc.objList("blocks")
+                val folderNameById = mutableMapOf<String, String>()
+                tBlocks.forEach { b ->
+                    if (ImageBlockType.fromWire(b.stringOrNull("type")) == ImageBlockType.Folder) {
+                        folderNameById[b.string("id")] = b.string("name")
+                    }
+                }
+                var gender = ImageGender.Girl
+                for (b in tBlocks) {
+                    val bid = b.string("id")
+                    val bname = b.string("name")
+                    val fname = b.stringOrNull("folderId")?.let { folderNameById[it] } ?: b.stringOrNull("folder")
+                    val path = if (fname.isNullOrBlank()) bname else "$fname/$bname"
+                    if (bid.isNotBlank()) blockPathById[bid] = path
+                    val norm = ImageGenNames.normalize(bname)
+                    if (norm.startsWith("성별") && ("남" in norm || b.string("text").contains("boy", ignoreCase = true))) {
+                        gender = ImageGender.Boy
+                    }
+                }
+                tplCharGender[tcid] = tc.stringOrNull("gender")?.let(ImageGender::fromWire) ?: gender
+            }
+
+            // Ensure project has at least one character if completely empty and template has characters
+            val workingChars = if (doc.characters.isEmpty() && tplChars.isNotEmpty()) {
+                val taken = mutableListOf<String>()
+                tplChars.mapIndexed { idx, tc ->
+                    val g = tplCharGender[tc.string("id")] ?: ImageGender.Girl
+                    val created = ImageGenNames.newCharacter(
+                        name = tc.string("name").ifBlank { if (g == ImageGender.Girl) "캐릭터 ${idx + 1}" else "남자" },
+                        gender = g,
+                        takenIds = taken,
+                    )
+                    taken.add(created.id)
+                    created
+                }
+            } else {
+                doc.characters
+            }
+
+            val girls = workingChars.filter { it.gender == ImageGender.Girl }
+            val boys = workingChars.filter { it.gender == ImageGender.Boy }
+            val takenPresetIds = mutableSetOf<String>()
+            val takenSlotIds = mutableSetOf<String>()
+
+            val newPresets = tplData.objList("presets").map { po ->
+                val pid = ImageGenNames.newPresetId(takenPresetIds).also { takenPresetIds.add(it) }
+                var gIdx = 0
+                var bIdx = 0
+                val slots = po.objList("chars").map { so ->
+                    val tcid = so.string("characterId")
+                    val g = so.stringOrNull("gender")?.let(ImageGender::fromWire)
+                        ?: tplCharGender[tcid]
+                        ?: ImageGender.Girl
+                    val assignedChar = if (g == ImageGender.Boy) {
+                        boys.getOrNull(bIdx++) ?: boys.firstOrNull()
+                    } else {
+                        girls.getOrNull(gIdx++) ?: girls.firstOrNull()
+                    }
+                    val rawRefs = so.stringList("blocks").ifEmpty { so.stringList("blockIds") }
+                    val resolvedBlocks = rawRefs.mapNotNull { ref ->
+                        val path = blockPathById[ref] ?: ref
+                        // Skip folder itself when child blocks are listed, keep leaf paths
+                        if (tplCharById[tcid]?.objList("blocks")?.any { it.string("id") == ref && it.string("type") == "folder" } == true) {
+                            null
+                        } else {
+                            path
+                        }
+                    }.distinct()
+                    ImagePresetSlot(
+                        slotId = ImageGenNames.newSlotId(takenSlotIds).also { takenSlotIds.add(it) },
+                        gender = g,
+                        characterId = assignedChar?.id,
+                        blocks = resolvedBlocks,
+                        prompt = so.string("prompt"),
+                        negative = so.string("negative"),
+                        pos = parsePosElement(so["pos"]),
+                    )
+                }
+                ImagePreset(
+                    id = pid,
+                    name = po.string("name").ifBlank { "프리셋" },
+                    imageName = po.string("imageName").ifBlank { po.string("name") },
+                    imageType = po.string("imageType").ifBlank { "asset" },
+                    size = po.obj("size")?.let(::parseSize),
+                    assetPrompt = po.string("assetPrompt"),
+                    assetNegative = po.string("assetNegative"),
+                    chars = slots,
+                )
+            }
+
+            doc.copy(
+                characters = workingChars,
+                selectedCharacterId = doc.selectedCharacterId ?: workingChars.firstOrNull()?.id,
+                presets = newPresets,
+                templateId = template.id,
+                templateName = template.name,
+            )
+        }
+    }
+
+    /** Generates a single free-prompt image for the selected character (icon/test image). */
+    fun generateFreeImage(characterId: String, imageCharId: String) {
+        val client = novelAiClient ?: return
+        val styleRepo = artStyleRepository ?: return
+        val corScope = scope ?: return
+        if (activeGenJobs[characterId]?.isActive == true) return
+
+        val job = corScope.launch {
+            try {
+                val doc = load(characterId)
+                val target = doc.characters.firstOrNull { it.id == imageCharId }
+                    ?: error("선택된 이미지 캐릭터가 없어요.")
+                val style = styleRepo.currentStyle.value
+                setProgress(characterId, ImageGenProgress(running = true, label = "${target.name} 이미지 생성 중", done = 0, total = 1))
+
+                val seed = resolveSeed(doc)
+                val naiJob = buildFreeJob(target, style)
+                val png = backgroundWorkRepository?.withJob("gen_$characterId", "${target.name} 이미지 생성 중") {
+                    client.generate(style, naiJob, seed)
+                } ?: client.generate(style, naiJob, seed)
+
+                val fileName = "free_${target.id}_${System.currentTimeMillis()}.png"
+                withContext(Dispatchers.IO) {
+                    imageFile(characterId, fileName).writeBytes(png)
+                }
+                mutate(characterId) { cur ->
+                    cur.copy(previewImage = fileName, lastSeed = seed)
+                }
+                setProgress(characterId, ImageGenProgress())
+            } catch (ce: CancellationException) {
+                setProgress(characterId, ImageGenProgress())
+                throw ce
+            } catch (t: Throwable) {
+                setProgress(characterId, ImageGenProgress(error = t.message ?: t.javaClass.simpleName))
+            } finally {
+                activeGenJobs.remove(characterId)
+            }
+        }
+        activeGenJobs[characterId] = job
+    }
+
+    /**
+     * Generates images for one or more presets sequentially, pausing 150~250ms between requests
+     * (0.1~0.3s delay as requested) and reporting progress to [BackgroundWorkRepository].
+     */
+    fun generatePresetsQueue(characterId: String, presetIds: List<String>) {
+        if (presetIds.isEmpty()) return
+        val client = novelAiClient ?: return
+        val styleRepo = artStyleRepository ?: return
+        val corScope = scope ?: return
+        if (activeGenJobs[characterId]?.isActive == true) return
+
+        val job = corScope.launch {
+            val total = presetIds.size
+            try {
+                backgroundWorkRepository?.startJob("gen_$characterId", "프리셋 이미지 생성", "0 / $total", total)
+                for ((idx, pid) in presetIds.withIndex()) {
+                    val doc = load(characterId)
+                    val preset = doc.presets.firstOrNull { it.id == pid } ?: continue
+                    val style = styleRepo.currentStyle.value
+                    setProgress(
+                        characterId,
+                        ImageGenProgress(running = true, label = "${preset.name} (${idx + 1}/$total)", done = idx, total = total),
+                    )
+                    backgroundWorkRepository?.updateJob("gen_$characterId", "${preset.name} (${idx + 1}/$total)", done = idx, total = total)
+
+                    val seed = resolveSeed(doc)
+                    val naiJob = buildPresetJob(doc, preset, style)
+                    val png = client.generate(style, naiJob, seed)
+
+                    val fileName = "${pid}_${System.currentTimeMillis()}.png"
+                    withContext(Dispatchers.IO) {
+                        imageFile(characterId, fileName).writeBytes(png)
+                    }
+                    val imgId = CardFields.shortId("i")
+                    mutate(characterId) { cur ->
+                        cur.copy(
+                            lastSeed = seed,
+                            presets = cur.presets.map { p ->
+                                if (p.id != pid) p
+                                else p.copy(images = p.images + ImagePresetImage(id = imgId, file = fileName, selected = false))
+                            },
+                        )
+                    }
+                    if (idx < presetIds.lastIndex) {
+                        delay(Random.nextLong(120L, 280L))
+                    }
+                }
+                setProgress(characterId, ImageGenProgress())
+            } catch (ce: CancellationException) {
+                setProgress(characterId, ImageGenProgress())
+                throw ce
+            } catch (t: Throwable) {
+                setProgress(characterId, ImageGenProgress(error = t.message ?: t.javaClass.simpleName))
+            } finally {
+                backgroundWorkRepository?.finishJob("gen_$characterId")
+                activeGenJobs.remove(characterId)
+            }
+        }
+        activeGenJobs[characterId] = job
+    }
+
+    private fun resolveSeed(doc: ImageGenDocument): Long =
+        if (doc.seedFixed && doc.lastSeed != null) doc.lastSeed else Random.nextLong(1L, 4_294_967_295L)
+
+    private fun buildFreeJob(
+        target: ImageCharacter,
+        style: space.sgu.next.data.style.ArtStyleConfig,
+    ): NaiGenerateJob {
+        val enabledFolders = target.topLevelBlocks()
+            .filter { it.isFolder && it.enabled }
+            .map { ImageGenNames.normalize(it.name) }
+            .toSet()
+        val activeBlocks = target.blocks.filter { b ->
+            !b.isFolder && b.enabled && (b.folder.isNullOrBlank() || ImageGenNames.normalize(b.folder) in enabledFolders)
+        }
+        val posBlocks = activeBlocks.filterNot { it.isNegative }.map { it.text }
+        val negBlocks = activeBlocks.filter { it.isNegative }.map { it.text }
+
+        val basePrompt = NovelAiImageClient.joinTags(style.prompt, target.freePrompt, style.quality)
+        val baseNeg = NovelAiImageClient.joinTags(style.negative, target.freeNegative)
+        val charPrompt = NovelAiImageClient.joinTags(*posBlocks.toTypedArray())
+        val charNeg = NovelAiImageClient.joinTags(*negBlocks.toTypedArray())
+        val sz = target.size ?: ImageSizeSpec.Portrait
+        return NaiGenerateJob(
+            basePrompt = basePrompt,
+            baseNegative = baseNeg,
+            width = sz.width,
+            height = sz.height,
+            chars = listOf(NaiCharPrompt(prompt = charPrompt, negative = charNeg)),
+        )
+    }
+
+    private fun buildPresetJob(
+        doc: ImageGenDocument,
+        preset: ImagePreset,
+        style: space.sgu.next.data.style.ArtStyleConfig,
+    ): NaiGenerateJob {
+        val basePrompt = NovelAiImageClient.joinTags(style.prompt, preset.assetPrompt, style.quality)
+        val baseNeg = NovelAiImageClient.joinTags(style.negative, preset.assetNegative)
+        val charJobs = preset.chars.map { slot ->
+            val owner = slot.characterId?.let { id -> doc.characters.firstOrNull { it.id == id } }
+            val selectedPos = mutableListOf<String>()
+            val selectedNeg = mutableListOf<String>()
+            if (owner != null) {
+                for (path in slot.blocks) {
+                    val b = owner.findBlockByPath(path) ?: continue
+                    if (b.isFolder || b.text.isBlank()) continue
+                    if (b.isNegative) selectedNeg.add(b.text) else selectedPos.add(b.text)
+                }
+            }
+            NaiCharPrompt(
+                prompt = NovelAiImageClient.joinTags(*selectedPos.toTypedArray(), slot.prompt),
+                negative = NovelAiImageClient.joinTags(*selectedNeg.toTypedArray(), slot.negative),
+                center = NovelAiImageClient.slotCenter(slot.pos),
+            )
+        }
+        val sz = preset.size ?: ImageSizeSpec.Portrait
+        return NaiGenerateJob(
+            basePrompt = basePrompt,
+            baseNegative = baseNeg,
+            width = sz.width,
+            height = sz.height,
+            chars = charJobs,
+        )
     }
 
     /**
@@ -978,6 +1573,12 @@ class ImageGenRepository(
                 characters = characters,
                 selectedCharacterId = root.stringOrNull("selectedCharacterId"),
                 presets = presets,
+                previewImage = root.stringOrNull("preview")?.takeIf(String::isNotBlank),
+                iconGallery = root.stringList("iconGallery"),
+                templateId = root.stringOrNull("templateId")?.takeIf(String::isNotBlank),
+                templateName = root.stringOrNull("templateName")?.takeIf(String::isNotBlank),
+                seedFixed = root.boolean("seedFixed"),
+                lastSeed = root.longOrNull("lastSeed"),
                 rawRoot = root,
             )
         }
@@ -1077,6 +1678,32 @@ class ImageGenRepository(
             } else {
                 root.remove("selectedCharacterId")
             }
+            if (doc.previewImage != null) {
+                root["preview"] = JsonPrimitive(doc.previewImage)
+            } else {
+                root.remove("preview")
+            }
+            if (doc.iconGallery.isNotEmpty()) {
+                root["iconGallery"] = JsonArray(doc.iconGallery.map(::JsonPrimitive))
+            } else {
+                root.remove("iconGallery")
+            }
+            if (doc.templateId != null) {
+                root["templateId"] = JsonPrimitive(doc.templateId)
+            } else {
+                root.remove("templateId")
+            }
+            if (doc.templateName != null) {
+                root["templateName"] = JsonPrimitive(doc.templateName)
+            } else {
+                root.remove("templateName")
+            }
+            root["seedFixed"] = JsonPrimitive(doc.seedFixed)
+            if (doc.lastSeed != null) {
+                root["lastSeed"] = JsonPrimitive(doc.lastSeed)
+            } else {
+                root.remove("lastSeed")
+            }
             root["presets"] = JsonArray(
                 doc.presets.map { p ->
                     buildJsonObject {
@@ -1126,6 +1753,45 @@ class ImageGenRepository(
                 },
             )
             return JsonObject(root)
+        }
+
+        internal fun isUndressedTop(path: String): Boolean {
+            val leaf = ImageGenNames.normalize(path.substringAfterLast("/"))
+            return leaf == "상반신(탈의)" || ("상반신" in leaf && "탈의" in leaf)
+        }
+
+        internal fun isClothedTop(path: String): Boolean {
+            if (isUndressedTop(path)) return false
+            val leaf = ImageGenNames.normalize(path.substringAfterLast("/"))
+            return leaf == "상반신" || leaf == "상의" || leaf.startsWith("상반신") || leaf.startsWith("상의")
+        }
+
+        internal fun isUndressedBottom(path: String): Boolean {
+            val leaf = ImageGenNames.normalize(path.substringAfterLast("/"))
+            return leaf == "하반신(탈의)" || ("하반신" in leaf && "탈의" in leaf)
+        }
+
+        internal fun isClothedBottom(path: String): Boolean {
+            if (isUndressedBottom(path)) return false
+            val leaf = ImageGenNames.normalize(path.substringAfterLast("/"))
+            return leaf == "하반신" || leaf == "하의" || leaf.startsWith("하반신") || leaf.startsWith("하의")
+        }
+
+        private fun firstFreeGridCell(existing: List<ImagePresetSlot>): ImageSlotPos {
+            val occupied = existing.filter { it.pos.mode == "custom" }.map { it.pos.col to it.pos.row }.toSet()
+            val (c, r) = findFirstFreeCell(occupied)
+            return ImageSlotPos("custom", c, r)
+        }
+
+        private fun findFirstFreeCell(occupied: Set<Pair<Int, Int>>): Pair<Int, Int> {
+            val preferred = listOf(2 to 2, 1 to 2, 3 to 2, 2 to 1, 2 to 3)
+            preferred.firstOrNull { it !in occupied }?.let { return it }
+            for (r in 0..4) {
+                for (c in 0..4) {
+                    if ((c to r) !in occupied) return c to r
+                }
+            }
+            return 2 to 2
         }
 
         private fun parseSize(obj: JsonObject): ImageSizeSpec = ImageSizeSpec(

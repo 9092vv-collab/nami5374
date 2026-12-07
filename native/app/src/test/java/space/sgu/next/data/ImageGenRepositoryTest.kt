@@ -161,4 +161,76 @@ class ImageGenRepositoryTest {
         assertEquals("happy smile", slots.first { it.slotId == "s101" }.prompt)
         assertEquals("standing", slots.first { it.slotId == "s102" }.prompt)
     }
+
+    @Test
+    fun presetMutualExclusionPositionSyncDeleteModesAndIconGalleryWork() = runTest {
+        val root = tempFolder.newFolder("chars_preset_ops")
+        File(root, "c777").mkdirs()
+        val repo = ImageGenRepository(root)
+
+        val girl = repo.addCharacter("c777", "밀리", ImageGender.Girl)
+        val boy = repo.addCharacter("c777", "유저", ImageGender.Boy)
+
+        val pid = repo.addPreset(
+            "c777",
+            "기본",
+            "simple background",
+            listOf(
+                ImagePresetSlot("s01", ImageGender.Girl, girl, listOf("기본의상/상의", "기본의상/하의"), "neutral"),
+                ImagePresetSlot("s02", ImageGender.Boy, boy, listOf("기본의상/상의"), "standing"),
+            ),
+        )
+
+        // Mutual exclusion: enabling 상반신(탈의) turns off 기본의상/상의; enabling 기본의상/상의 turns off 상반신(탈의)
+        repo.togglePresetSlotBlock("c777", pid, "s01", "상반신(탈의)")
+        var blocks = repo.load("c777").presets.first { it.id == pid }.chars.first { it.slotId == "s01" }.blocks
+        assertTrue("상반신(탈의)" in blocks)
+        assertFalse("기본의상/상의" in blocks)
+        assertTrue("기본의상/하의" in blocks)
+
+        repo.togglePresetSlotBlock("c777", pid, "s01", "기본의상/상의")
+        blocks = repo.load("c777").presets.first { it.id == pid }.chars.first { it.slotId == "s01" }.blocks
+        assertTrue("기본의상/상의" in blocks)
+        assertFalse("상반신(탈의)" in blocks)
+
+        // Bottom mutual exclusion
+        repo.togglePresetSlotBlock("c777", pid, "s01", "하반신(탈의)")
+        blocks = repo.load("c777").presets.first { it.id == pid }.chars.first { it.slotId == "s01" }.blocks
+        assertTrue("하반신(탈의)" in blocks)
+        assertFalse("기본의상/하의" in blocks)
+
+        // 5x5 position sync: setting one slot to custom makes all slots custom with distinct cells
+        repo.setPresetSlotPos("c777", pid, "s01", "custom", 1, 2)
+        var slots = repo.load("c777").presets.first { it.id == pid }.chars
+        assertEquals("custom", slots[0].pos.mode)
+        assertEquals(1, slots[0].pos.col)
+        assertEquals(2, slots[0].pos.row)
+        assertEquals("custom", slots[1].pos.mode)
+        assertFalse(slots[0].pos.col == slots[1].pos.col && slots[0].pos.row == slots[1].pos.row)
+
+        // Setting auto resets all slots to auto
+        repo.setPresetSlotPos("c777", pid, "s01", "auto")
+        slots = repo.load("c777").presets.first { it.id == pid }.chars
+        assertTrue(slots.all { it.pos.mode == "auto" })
+
+        // Delete images only vs delete preset
+        val imgFile = repo.imageFile("c777", "p_img_1.png").apply { writeBytes(byteArrayOf(1, 2, 3)) }
+        val pid2 = repo.addPreset("c777", "삭제대상", "", emptyList())
+        // Seed preview image & register as icon
+        val preview = repo.imageFile("c777", "free_preview.png").apply { writeBytes(byteArrayOf(9, 8, 7)) }
+        val docFile = repo.imageGenFile("c777")
+        val rawObj = JsonCodec.parseObjectOrNull(docFile.readText())!!
+        docFile.writeText(JsonCodec.encode(JsonObject(rawObj + ("preview" to JsonPrimitive(preview.name)))))
+        assertTrue(repo.registerPreviewAsIcon("c777"))
+        assertTrue(preview.name in repo.load("c777").iconGallery)
+        repo.removeIconFromGallery("c777", preview.name)
+        assertFalse(preview.name in repo.load("c777").iconGallery)
+
+        // deletePresetImagesOnly keeps preset; deletePresets removes it
+        repo.deletePresetImagesOnly("c777", setOf(pid))
+        assertTrue(repo.load("c777").presets.any { it.id == pid })
+        repo.deletePresets("c777", setOf(pid2))
+        assertFalse(repo.load("c777").presets.any { it.id == pid2 })
+        assertTrue(imgFile.exists()) // unrelated file untouched
+    }
 }

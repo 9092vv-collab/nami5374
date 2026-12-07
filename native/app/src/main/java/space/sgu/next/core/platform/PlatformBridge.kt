@@ -52,4 +52,7 @@ object PlatformBridge {
 
     /** Reads an image from the OS clipboard (e.g. screenshot capture) as (mimeType, pngBytes), or null if none. */
     var readClipboardImage: (() -> Pair<String, ByteArray>?)? = null
+
+    /** Reads a UTF-8 bundled asset file (e.g. "default_template.json") from assets/. */
+    var readBundledAssetText: ((String) -> String?)? = null
 }

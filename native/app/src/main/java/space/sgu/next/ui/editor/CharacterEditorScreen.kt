@@ -101,9 +101,9 @@ private sealed interface EditorSubScreen {
 }
 
 private enum class EditorTab(val label: String) {
+    Image("이미지"),
     Workshop("작업실"),
     Character("캐릭터"),
-    Image("이미지"),
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -112,6 +112,8 @@ fun CharacterEditorScreen(
     characterId: String,
     repository: CharacterRepository,
     imageGenRepository: space.sgu.next.data.image.ImageGenRepository,
+    imageTemplateRepository: space.sgu.next.data.image.ImageTemplateRepository,
+    artStyleRepository: space.sgu.next.data.style.ArtStyleRepository,
     workshopRepository: space.sgu.next.data.workshop.WorkshopRepository,
     apiRepository: space.sgu.next.data.api.ApiRepository,
     promptPresetRepository: space.sgu.next.data.preset.PromptPresetRepository,
@@ -129,14 +131,18 @@ fun CharacterEditorScreen(
     LaunchedEffect(characterId, rev) {
         card = repository.readCard(characterId)
     }
+    LaunchedEffect(characterId) {
+        imageGenRepository.load(characterId)
+    }
 
     val scope = rememberCoroutineScope()
-    var selectedTabIndex by rememberSaveable(characterId) { mutableIntStateOf(EditorTab.Character.ordinal) }
+    var selectedTabIndex by rememberSaveable(characterId) { mutableIntStateOf(EditorTab.Workshop.ordinal) }
     var showScriptEtc by rememberSaveable(characterId) { mutableStateOf(false) }
     var subScreen by remember { mutableStateOf<EditorSubScreen?>(null) }
     var menuExpanded by remember { mutableStateOf(false) }
     var showMoveFolder by remember { mutableStateOf(false) }
     var showDeleteConfirm by remember { mutableStateOf(false) }
+    var showIconPicker by remember { mutableStateOf(false) }
 
     fun mutate(transform: (JsonObject) -> JsonObject) {
         scope.launch {
@@ -226,9 +232,15 @@ fun CharacterEditorScreen(
         null -> Unit
     }
 
-    BackHandler {
-        if (showScriptEtc) showScriptEtc = false else onBack()
+    fun handleBack() {
+        when {
+            showScriptEtc -> showScriptEtc = false
+            selectedTabIndex != EditorTab.Workshop.ordinal -> selectedTabIndex = EditorTab.Workshop.ordinal
+            else -> onBack()
+        }
     }
+
+    BackHandler { handleBack() }
 
     val charName = CardCodec.getString(cardData, CardFields.NAME).ifBlank { summary?.name ?: "이름 없는 캐릭터" }
 
@@ -239,7 +251,7 @@ fun CharacterEditorScreen(
                 NamiTopBar(
                     title = if (showScriptEtc) "스크립트 · 기타" else charName,
                     subtitle = if (showScriptEtc) charName else summary?.folder?.let { "폴더: $it" } ?: "캐릭터 편집",
-                    onBack = { if (showScriptEtc) showScriptEtc = false else onBack() },
+                    onBack = ::handleBack,
                     actions = {
                         IconButton(onClick = { showScriptEtc = !showScriptEtc }) {
                             Icon(
@@ -306,6 +318,13 @@ fun CharacterEditorScreen(
                 )
             } else {
                 when (EditorTab.entries[selectedTabIndex.coerceIn(0, EditorTab.entries.lastIndex)]) {
+                    EditorTab.Image -> space.sgu.next.ui.image.CharacterImageTab(
+                        characterId = characterId,
+                        repository = imageGenRepository,
+                        templateRepository = imageTemplateRepository,
+                        artStyleRepository = artStyleRepository,
+                    )
+
                     EditorTab.Workshop -> space.sgu.next.ui.workshop.WorkshopTab(
                         characterId = characterId,
                         workshopRepository = workshopRepository,
@@ -319,20 +338,9 @@ fun CharacterEditorScreen(
                         iconFile = summary?.iconFile,
                         thumbnailCache = thumbnailCache,
                         data = cardData,
-                        onPickIcon = {
-                            PlatformBridge.pickFileToOpen?.invoke("캐릭터 아이콘 이미지 선택", "*.png;*.jpg;*.jpeg;*.webp") { file ->
-                                if (file != null) {
-                                    scope.launch { repository.setIcon(characterId, file) }
-                                }
-                            }
-                        },
+                        onPickIcon = { showIconPicker = true },
                         onMutate = ::mutate,
                         onOpenSub = { subScreen = it },
-                    )
-
-                    EditorTab.Image -> space.sgu.next.ui.image.CharacterImageTab(
-                        characterId = characterId,
-                        repository = imageGenRepository,
                     )
                 }
             }
@@ -392,6 +400,81 @@ fun CharacterEditorScreen(
             },
             dismissButton = {
                 TextButton(onClick = { showDeleteConfirm = false }) { Text("취소", color = NamiColors.Sub) }
+            },
+        )
+    }
+
+    if (showIconPicker) {
+        val imgDoc by imageGenRepository.stateFor(characterId).collectAsState()
+        val galleryFiles = remember(imgDoc.iconGallery) {
+            imgDoc.iconGallery.map { it to imageGenRepository.imageFile(characterId, it) }
+                .filter { it.second.exists() }
+        }
+        AlertDialog(
+            onDismissRequest = { showIconPicker = false },
+            containerColor = NamiColors.Card,
+            title = { Text("등록된 아이콘 이미지 선택") },
+            text = {
+                if (galleryFiles.isEmpty()) {
+                    Text(
+                        text = "등록된 아이콘 이미지가 없어요.\n[이미지] 탭에서 이미지를 생성한 뒤 [등록] 버튼을 눌러 추가해 주세요.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = NamiColors.Sub,
+                    )
+                } else {
+                    val rows = remember(galleryFiles) { galleryFiles.chunked(3) }
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        rows.forEach { row ->
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                row.forEach { (fileName, file) ->
+                                    val bmp = space.sgu.next.ui.image.rememberDiskImageBitmap(file)
+                                    val shape = RoundedCornerShape(10.dp)
+                                    Box(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(92.dp)
+                                            .clip(shape)
+                                            .background(NamiColors.SurfaceMuted)
+                                            .border(1.dp, NamiColors.Line, shape)
+                                            .clickable {
+                                                showIconPicker = false
+                                                scope.launch { repository.setIcon(characterId, file) }
+                                            },
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        if (bmp != null) {
+                                            androidx.compose.foundation.Image(
+                                                bitmap = bmp,
+                                                contentDescription = fileName,
+                                                contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                                                modifier = Modifier.fillMaxSize(),
+                                            )
+                                        }
+                                        IconButton(
+                                            onClick = {
+                                                scope.launch { imageGenRepository.removeIconFromGallery(characterId, fileName) }
+                                            },
+                                            modifier = Modifier
+                                                .align(Alignment.TopEnd)
+                                                .size(26.dp),
+                                        ) {
+                                            Icon(
+                                                Icons.Outlined.Delete,
+                                                contentDescription = "목록에서 제거",
+                                                tint = Color.White,
+                                                modifier = Modifier.size(14.dp),
+                                            )
+                                        }
+                                    }
+                                }
+                                repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showIconPicker = false }) { Text("닫기", color = NamiColors.Sub) }
             },
         )
     }
@@ -498,12 +581,10 @@ private fun CharacterBasicContent(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
-                        if (PlatformBridge.pickFileToOpen != null) {
-                            OutlinedButton(onClick = onPickIcon) {
-                                Icon(Icons.Outlined.AddPhotoAlternate, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text("아이콘 변경", color = NamiColors.Ink)
-                            }
+                        OutlinedButton(onClick = onPickIcon) {
+                            Icon(Icons.Outlined.AddPhotoAlternate, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("아이콘 선택", color = NamiColors.Ink)
                         }
                     }
                 }

@@ -1,5 +1,7 @@
 package space.sgu.next.ui.image
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -18,17 +20,18 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.AddPhotoAlternate
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Folder
-import androidx.compose.material.icons.outlined.SwapHoriz
+import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -42,39 +45,54 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import space.sgu.next.data.image.ImageBlockType
 import space.sgu.next.data.image.ImageCharacter
 import space.sgu.next.data.image.ImageGenNames
 import space.sgu.next.data.image.ImageGenRepository
 import space.sgu.next.data.image.ImageGender
-import space.sgu.next.data.image.ImagePresetSlot
 import space.sgu.next.data.image.ImageTagBlock
-import space.sgu.next.ui.components.SectionHeader
+import space.sgu.next.data.image.ImageTemplateRepository
+import space.sgu.next.data.style.ArtStyleRepository
 import space.sgu.next.ui.settings.CardPanel
 import space.sgu.next.ui.settings.SelectChip
 import space.sgu.next.ui.theme.NamiColors
+
+private enum class ImageSubTab(val label: String) {
+    Basic("기본"),
+    Presets("프리셋"),
+}
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun CharacterImageTab(
     characterId: String,
     repository: ImageGenRepository,
+    templateRepository: ImageTemplateRepository,
+    artStyleRepository: ArtStyleRepository,
 ) {
     val doc by repository.stateFor(characterId).collectAsState()
+    val progress by repository.progressFor(characterId).collectAsState()
+    val currentStyle by artStyleRepository.currentStyle.collectAsState()
+    val isV5Medium = currentStyle.isV5Medium
     val scope = rememberCoroutineScope()
 
     LaunchedEffect(characterId) {
         repository.load(characterId)
     }
+
+    var subTab by rememberSaveable(characterId) { mutableStateOf(ImageSubTab.Basic) }
 
     var showAddChar by remember { mutableStateOf(false) }
     var menuChar by remember { mutableStateOf<ImageCharacter?>(null) }
@@ -85,168 +103,316 @@ fun CharacterImageTab(
     var editingBlock by remember { mutableStateOf<Pair<String, ImageTagBlock>?>(null) }
     var addingBlockTarget by remember { mutableStateOf<Pair<String, String?>?>(null) }
 
-    var replacingSlot by remember { mutableStateOf<Pair<String, ImagePresetSlot>?>(null) }
+    var showFullscreenPreview by remember { mutableStateOf(false) }
+    var registerNotice by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(registerNotice) {
+        if (registerNotice != null) {
+            delay(2200)
+            registerNotice = null
+        }
+    }
+
+    if (subTab != ImageSubTab.Basic) {
+        BackHandler { subTab = ImageSubTab.Basic }
+    }
 
     val selectedChar = doc.selectedCharacter
 
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(bottom = 48.dp),
-    ) {
-        item(key = "tag_blocks") {
-            TagBlockSection(
-                characters = doc.characters,
-                selectedId = selectedChar?.id,
-                onSelectCharacter = { id -> scope.launch { repository.selectCharacter(characterId, id) } },
-                onAddCharacter = { showAddChar = true },
-                onTogglePin = { id -> scope.launch { repository.togglePin(characterId, id) } },
-                onCharacterMenu = { c -> menuChar = c },
-                onToggleBlock = { cid, path -> scope.launch { repository.toggleBlock(characterId, cid, path) } },
-                onOpenBlock = { cid, block ->
-                    if (block.isFolder) {
-                        openFolderCharAndName = cid to block.name
-                    } else {
-                        editingBlock = cid to block
-                    }
-                },
-                onAddBlock = { cid -> addingBlockTarget = cid to null },
-            )
+    Column(modifier = Modifier.fillMaxSize()) {
+        // Sub-tab switcher: 기본 | 프리셋
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            ImageSubTab.entries.forEach { tab ->
+                val selected = subTab == tab
+                val shape = RoundedCornerShape(50)
+                Box(
+                    modifier = Modifier
+                        .clip(shape)
+                        .background(if (selected) NamiColors.Ink else NamiColors.Pill)
+                        .clickable { subTab = tab }
+                        .padding(horizontal = 16.dp, vertical = 7.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = tab.label,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = if (selected) NamiColors.Card else NamiColors.Sub,
+                    )
+                }
+            }
         }
 
-        // Expanded folder panel when a folder tile is clicked
-        openFolderCharAndName?.let { (cid, folderName) ->
-            val owner = doc.characters.firstOrNull { it.id == cid }
-            val folderBlock = owner?.topLevelBlocks()?.firstOrNull {
-                it.isFolder && ImageGenNames.normalize(it.name) == ImageGenNames.normalize(folderName)
-            }
-            if (owner != null && folderBlock != null) {
-                item(key = "folder_panel_${owner.id}_${folderBlock.name}") {
-                    val children = owner.childrenOf(folderBlock.name)
-                    Spacer(Modifier.height(10.dp))
-                    CardPanel {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Outlined.Folder, contentDescription = null, tint = NamiColors.Ink, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(8.dp))
-                            Text(
-                                text = "폴더: ${folderBlock.name} (${children.size}개)",
-                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                                color = NamiColors.Ink,
-                                modifier = Modifier.weight(1f),
-                            )
-                            TextButton(onClick = { editingBlock = owner.id to folderBlock }) {
-                                Text("폴더 설정", color = NamiColors.Ink)
-                            }
-                            TextButton(onClick = { openFolderCharAndName = null }) {
-                                Text("접기", color = NamiColors.Sub)
-                            }
-                        }
-                        if (children.isEmpty()) {
-                            Text(
-                                text = "폴더 안에 블록이 없어요. 아래 '+ 폴더에 블록 추가'를 눌러 추가하세요.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = NamiColors.Sub,
-                            )
+        if (subTab == ImageSubTab.Presets) {
+            ImagePresetsScreen(
+                characterId = characterId,
+                doc = doc,
+                progress = progress,
+                isV5Medium = isV5Medium,
+                repository = repository,
+                templateRepository = templateRepository,
+            )
+            return
+        }
+
+        // ---- 기본 화면: 캐릭터 선택 + 태그블록 + 이미지 뷰어/생성/등록 + 자유프롬프트 2창 ----
+        val previewFile = doc.previewImage?.let { repository.imageFile(characterId, it) }?.takeIf { it.exists() }
+        val previewBmp = rememberDiskImageBitmap(previewFile)
+
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(bottom = 48.dp),
+        ) {
+            item(key = "tag_blocks") {
+                TagBlockSection(
+                    characters = doc.characters,
+                    selectedId = selectedChar?.id,
+                    onSelectCharacter = { id -> scope.launch { repository.selectCharacter(characterId, id) } },
+                    onAddCharacter = { showAddChar = true },
+                    onTogglePin = { id -> scope.launch { repository.togglePin(characterId, id) } },
+                    onCharacterMenu = { c -> menuChar = c },
+                    onToggleBlock = { cid, path -> scope.launch { repository.toggleBlock(characterId, cid, path) } },
+                    onOpenBlock = { cid, block ->
+                        if (block.isFolder) {
+                            openFolderCharAndName = cid to block.name
                         } else {
-                            val rows = remember(children) { (children + listOf<ImageTagBlock?>(null)).chunked(3) }
-                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                rows.forEach { row ->
-                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        row.forEach { child ->
-                                            Box(Modifier.weight(1f)) {
-                                                if (child == null) {
-                                                    AddBlockTile(
-                                                        label = "추가",
-                                                        onAdd = { addingBlockTarget = owner.id to folderBlock.name },
-                                                    )
-                                                } else {
-                                                    BlockTile(
-                                                        block = child,
-                                                        genderChip = null,
-                                                        childCount = 0,
-                                                        onToggle = {
-                                                            scope.launch { repository.toggleBlock(characterId, owner.id, child.path) }
-                                                        },
-                                                        onOpen = { editingBlock = owner.id to child },
-                                                    )
+                            editingBlock = cid to block
+                        }
+                    },
+                    onAddBlock = { cid -> addingBlockTarget = cid to null },
+                )
+            }
+
+            // Expanded folder panel when a folder tile is clicked
+            openFolderCharAndName?.let { (cid, folderName) ->
+                val owner = doc.characters.firstOrNull { it.id == cid }
+                val folderBlock = owner?.topLevelBlocks()?.firstOrNull {
+                    it.isFolder && ImageGenNames.normalize(it.name) == ImageGenNames.normalize(folderName)
+                }
+                if (owner != null && folderBlock != null) {
+                    item(key = "folder_panel_${owner.id}_${folderBlock.name}") {
+                        val children = owner.childrenOf(folderBlock.name)
+                        Spacer(Modifier.height(10.dp))
+                        CardPanel {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Outlined.Folder, contentDescription = null, tint = NamiColors.Ink, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    text = "폴더: ${folderBlock.name} (${children.size}개)",
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                    color = NamiColors.Ink,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                TextButton(onClick = { editingBlock = owner.id to folderBlock }) {
+                                    Text("폴더 설정", color = NamiColors.Ink)
+                                }
+                                TextButton(onClick = { openFolderCharAndName = null }) {
+                                    Text("접기", color = NamiColors.Sub)
+                                }
+                            }
+                            if (children.isEmpty()) {
+                                Text(
+                                    text = "폴더 안에 블록이 없어요. 아래 '+ 폴더에 블록 추가'를 눌러 추가하세요.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = NamiColors.Sub,
+                                )
+                            } else {
+                                val rows = remember(children) { (children + listOf<ImageTagBlock?>(null)).chunked(3) }
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    rows.forEach { row ->
+                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            row.forEach { child ->
+                                                Box(Modifier.weight(1f)) {
+                                                    if (child == null) {
+                                                        AddBlockTile(
+                                                            label = "추가",
+                                                            onAdd = { addingBlockTarget = owner.id to folderBlock.name },
+                                                        )
+                                                    } else {
+                                                        BlockTile(
+                                                            block = child,
+                                                            genderChip = null,
+                                                            childCount = 0,
+                                                            onToggle = {
+                                                                scope.launch { repository.toggleBlock(characterId, owner.id, child.path) }
+                                                            },
+                                                            onOpen = { editingBlock = owner.id to child },
+                                                        )
+                                                    }
                                                 }
                                             }
+                                            repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
                                         }
-                                        repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
                                     }
                                 }
                             }
-                        }
-                        if (children.isEmpty()) {
-                            OutlinedButton(onClick = { addingBlockTarget = owner.id to folderBlock.name }) {
-                                Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text("폴더에 블록 추가", color = NamiColors.Ink)
+                            if (children.isEmpty()) {
+                                OutlinedButton(onClick = { addingBlockTarget = owner.id to folderBlock.name }) {
+                                    Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("폴더에 블록 추가", color = NamiColors.Ink)
+                                }
                             }
                         }
+                    }
+                }
+            }
+
+            // Progress banner (if generating or error)
+            item(key = "gen_progress") {
+                GenerationProgressBanner(
+                    progress = progress,
+                    onCancel = { repository.cancelGeneration(characterId) },
+                )
+            }
+
+            // Image Viewer (compact, click to enlarge) + 생성 + 등록
+            item(key = "viewer_and_actions") {
+                Spacer(Modifier.height(10.dp))
+                CardPanel {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    ) {
+                        val thumbShape = RoundedCornerShape(12.dp)
+                        Box(
+                            modifier = Modifier
+                                .size(width = 92.dp, height = 112.dp)
+                                .clip(thumbShape)
+                                .background(NamiColors.SurfaceMuted)
+                                .border(1.dp, NamiColors.Line, thumbShape)
+                                .clickable(enabled = previewFile != null) { showFullscreenPreview = true },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            if (previewBmp != null) {
+                                Image(
+                                    bitmap = previewBmp,
+                                    contentDescription = "생성된 이미지 미리보기",
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize(),
+                                )
+                            } else {
+                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Image,
+                                        contentDescription = null,
+                                        tint = NamiColors.Sub.copy(alpha = 0.55f),
+                                        modifier = Modifier.size(26.dp),
+                                    )
+                                    Text("미리보기", style = MaterialTheme.typography.labelSmall, color = NamiColors.Sub)
+                                }
+                            }
+                        }
+
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Text(
+                                text = if (previewFile != null) "이미지를 누르면 크게 볼 수 있어요" else "아이콘 · 테스트 이미지 생성",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = NamiColors.Sub,
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Button(
+                                    enabled = selectedChar != null && !progress.running,
+                                    onClick = {
+                                        selectedChar?.let { repository.generateFreeImage(characterId, it.id) }
+                                    },
+                                    colors = ButtonDefaults.buttonColors(containerColor = NamiColors.Ink, contentColor = NamiColors.Card),
+                                    modifier = Modifier.weight(1f),
+                                ) {
+                                    Icon(Icons.Filled.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(if (progress.running) "생성 중..." else "생성")
+                                }
+                                OutlinedButton(
+                                    enabled = previewFile != null,
+                                    onClick = {
+                                        scope.launch {
+                                            val ok = repository.registerPreviewAsIcon(characterId)
+                                            registerNotice = if (ok) "아이콘 목록에 등록했어요 (${doc.iconGallery.size + if (doc.previewImage in doc.iconGallery) 0 else 1}장)" else "등록할 이미지가 없어요."
+                                        }
+                                    },
+                                ) {
+                                    Icon(Icons.Outlined.AddPhotoAlternate, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("등록", color = NamiColors.Ink)
+                                }
+                            }
+                            if (registerNotice != null) {
+                                Text(
+                                    text = registerNotice!!,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = NamiColors.Accent,
+                                )
+                            } else if (doc.iconGallery.isNotEmpty()) {
+                                Text(
+                                    text = "등록된 아이콘 후보 ${doc.iconGallery.size}장 (캐릭터 탭에서 선택)",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = NamiColors.Sub,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 자유프롬프트 (긍정 / 네거티브 2창)
+            if (selectedChar != null) {
+                item(key = "free_prompt_${selectedChar.id}") {
+                    var freePos by remember(selectedChar.id, selectedChar.freePrompt) { mutableStateOf(selectedChar.freePrompt) }
+                    var freeNeg by remember(selectedChar.id, selectedChar.freeNegative) { mutableStateOf(selectedChar.freeNegative) }
+
+                    Spacer(Modifier.height(10.dp))
+                    CardPanel {
+                        Text(
+                            text = "자유프롬프트 (배경 · 구도 · 행동)",
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = NamiColors.Ink,
+                        )
+                        OutlinedTextField(
+                            value = freePos,
+                            onValueChange = {
+                                freePos = it
+                                scope.launch { repository.updateFreePrompt(characterId, selectedChar.id, freePrompt = it) }
+                            },
+                            label = { Text("긍정 프롬프트") },
+                            placeholder = { Text("portrait, upper body, looking at viewer, soft lighting...") },
+                            minLines = 3,
+                            textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
+                            colors = imageFieldColors(),
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        OutlinedTextField(
+                            value = freeNeg,
+                            onValueChange = {
+                                freeNeg = it
+                                scope.launch { repository.updateFreePrompt(characterId, selectedChar.id, freeNegative = it) }
+                            },
+                            enabled = !isV5Medium,
+                            label = { Text(if (isV5Medium) "네거티브 프롬프트 (V5M 미적용)" else "네거티브 프롬프트") },
+                            placeholder = { Text("제외할 요소 입력") },
+                            minLines = 2,
+                            textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
+                            colors = imageFieldColors(),
+                            modifier = Modifier.fillMaxWidth(),
+                        )
                     }
                 }
             }
         }
 
-        if (doc.presets.isNotEmpty()) {
-            item(key = "sec_presets") { SectionHeader("프리셋 템플릿 (${doc.presets.size}개)") }
-            items(doc.presets, key = { it.id }) { preset ->
-                val shape = RoundedCornerShape(16.dp)
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 4.dp)
-                        .clip(shape)
-                        .background(NamiColors.Card)
-                        .border(1.dp, NamiColors.Line, shape)
-                        .padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = preset.name.ifBlank { "(이름 없음)" },
-                                style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold),
-                                color = NamiColors.Ink,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Text(
-                                text = "${preset.id} · 자리 ${preset.chars.size}개 · 이미지 ${preset.images.size}개",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = NamiColors.Sub,
-                            )
-                        }
-                    }
-                    preset.chars.forEach { slot ->
-                        val linked = slot.characterId?.let { id -> doc.characters.firstOrNull { it.id == id } }
-                        HorizontalDivider(color = NamiColors.Line)
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = if (linked != null) {
-                                        "${linked.name} (${linked.id} · ${slot.gender.wireValue})"
-                                    } else {
-                                        "빈 자리 (${slot.slotId} · ${slot.gender.wireValue})"
-                                    },
-                                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
-                                    color = if (linked != null) NamiColors.Ink else NamiColors.Danger,
-                                )
-                                Text(
-                                    text = "블록 ${slot.blocks.size}개" + if (slot.prompt.isNotBlank()) " · ${slot.prompt.take(40)}" else "",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = NamiColors.Sub,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                            IconButton(onClick = { replacingSlot = preset.id to slot }) {
-                                Icon(Icons.Outlined.SwapHoriz, contentDescription = "캐릭터 교체", tint = NamiColors.Ink)
-                            }
-                        }
-                    }
-                }
-            }
+        if (showFullscreenPreview && previewFile != null) {
+            FullscreenImageDialog(
+                file = previewFile,
+                caption = selectedChar?.name,
+                onDismiss = { showFullscreenPreview = false },
+            )
         }
     }
 
@@ -535,49 +701,6 @@ fun CharacterImageTab(
                     }
                     TextButton(onClick = { editingBlock = null }) { Text("닫기", color = NamiColors.Sub) }
                 }
-            },
-        )
-    }
-
-    // ---- Replace Slot Character (Same Gender Only) Dialog ----
-    replacingSlot?.let { (presetId, slot) ->
-        val sameGenderChars = doc.characters.filter { it.gender == slot.gender }
-        AlertDialog(
-            onDismissRequest = { replacingSlot = null },
-            containerColor = NamiColors.Card,
-            title = { Text("자리 캐릭터 교체 (${slot.gender.wireValue})") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(
-                        text = "같은 성별(${slot.gender.wireValue}) 캐릭터로 교체하면 배치해 둔 블록·위치·지정 프롬프트가 그대로 유지됩니다.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = NamiColors.Sub,
-                    )
-                    TextButton(
-                        onClick = {
-                            replacingSlot = null
-                            scope.launch { repository.replacePresetSlotCharacter(characterId, presetId, slot.slotId, null) }
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                    ) { Text("빈 자리로 비워 두기", color = NamiColors.Sub) }
-                    sameGenderChars.forEach { c ->
-                        TextButton(
-                            onClick = {
-                                replacingSlot = null
-                                scope.launch { repository.replacePresetSlotCharacter(characterId, presetId, slot.slotId, c.id) }
-                            },
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Text(
-                                text = "${c.name} (${c.id})" + if (c.id == slot.characterId) " · 현재" else "",
-                                color = NamiColors.Ink,
-                            )
-                        }
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { replacingSlot = null }) { Text("닫기", color = NamiColors.Sub) }
             },
         )
     }

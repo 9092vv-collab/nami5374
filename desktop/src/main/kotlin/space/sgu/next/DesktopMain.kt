@@ -235,6 +235,12 @@ fun main() {
             }
         }.getOrNull()
     }
+    space.sgu.next.core.platform.PlatformBridge.readBundledAssetText = { assetName ->
+        runCatching {
+            val cl = DesktopApp::class.java.classLoader
+            cl?.getResourceAsStream("assets/$assetName")?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
+        }.getOrNull()
+    }
 
     val container = AppContainer(DesktopApp.ctx.filesDir)
     container.preloadReadOnly()

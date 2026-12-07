@@ -31,6 +31,11 @@ class MainActivity : ComponentActivity() {
                 cm?.setPrimaryClip(android.content.ClipData.newPlainText("Nami next", text))
             }
         }
+        PlatformBridge.readBundledAssetText = { assetName ->
+            runCatching {
+                assets.open(assetName).bufferedReader(Charsets.UTF_8).use { it.readText() }
+            }.getOrNull()
+        }
 
         val container = (application as NamiApplication).container
         setContent {

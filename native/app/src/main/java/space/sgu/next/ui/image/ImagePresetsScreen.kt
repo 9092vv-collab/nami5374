@@ -1,0 +1,1419 @@
+package space.sgu.next.ui.image
+
+import android.graphics.BitmapFactory
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.CheckBox
+import androidx.compose.material.icons.outlined.CheckBoxOutlineBlank
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Image
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.LockOpen
+import androidx.compose.material.icons.outlined.Menu
+import androidx.compose.material.icons.outlined.MoreVert
+import androidx.compose.material.icons.outlined.SelectAll
+import androidx.compose.material.icons.outlined.StarBorder
+import androidx.compose.material.icons.outlined.SwapHoriz
+import androidx.compose.material.icons.outlined.UploadFile
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import space.sgu.next.core.platform.PlatformBridge
+import space.sgu.next.data.image.ImageGenDocument
+import space.sgu.next.data.image.ImageGenNames
+import space.sgu.next.data.image.ImageGenProgress
+import space.sgu.next.data.image.ImageGenRepository
+import space.sgu.next.data.image.ImagePreset
+import space.sgu.next.data.image.ImagePresetSlot
+import space.sgu.next.data.image.ImageSizeSpec
+import space.sgu.next.data.image.ImageTemplateRepository
+import space.sgu.next.data.image.SavedImageTemplate
+import space.sgu.next.ui.settings.CardPanel
+import space.sgu.next.ui.settings.SelectChip
+import space.sgu.next.ui.theme.NamiColors
+import java.io.File
+
+@Composable
+fun rememberDiskImageBitmap(file: File?): ImageBitmap? {
+    val path = file?.absolutePath
+    val stamp = file?.takeIf { it.exists() }?.lastModified() ?: 0L
+    val state by produceState<ImageBitmap?>(initialValue = null, path, stamp) {
+        value = if (file == null || !file.exists()) {
+            null
+        } else {
+            withContext(Dispatchers.IO) {
+                runCatching { BitmapFactory.decodeFile(file.absolutePath)?.asImageBitmap() }.getOrNull()
+            }
+        }
+    }
+    return state
+}
+
+@Composable
+fun FullscreenImageDialog(
+    file: File,
+    caption: String? = null,
+    onDismiss: () -> Unit,
+) {
+    val bmp = rememberDiskImageBitmap(file)
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            dismissOnBackPress = true,
+            dismissOnClickOutside = true,
+        ),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Black.copy(alpha = 0.88f))
+                .clickable { onDismiss() }
+                .padding(24.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (bmp != null) {
+                Image(
+                    bitmap = bmp,
+                    contentDescription = caption ?: "확대 이미지",
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .clip(RoundedCornerShape(12.dp)),
+                )
+            } else {
+                Text("이미지를 불러올 수 없어요.", color = Color.White)
+            }
+            if (!caption.isNullOrBlank()) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .clip(RoundedCornerShape(50))
+                        .background(Color.Black.copy(alpha = 0.65f))
+                        .padding(horizontal = 14.dp, vertical = 6.dp),
+                ) {
+                    Text(caption, style = MaterialTheme.typography.bodySmall, color = Color.White)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun GenerationProgressBanner(
+    progress: ImageGenProgress,
+    onCancel: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    if (!progress.running && progress.error == null) return
+    val shape = RoundedCornerShape(12.dp)
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 6.dp)
+            .clip(shape)
+            .background(if (progress.error != null) NamiColors.Danger.copy(alpha = 0.1f) else NamiColors.Card)
+            .border(1.dp, if (progress.error != null) NamiColors.Danger else NamiColors.Line, shape)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        if (progress.running) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = progress.label.ifBlank { "이미지 생성 중..." },
+                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                    color = NamiColors.Ink,
+                    modifier = Modifier.weight(1f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                TextButton(onClick = onCancel) {
+                    Text("중단", color = NamiColors.Danger)
+                }
+            }
+            if (progress.total > 1) {
+                LinearProgressIndicator(
+                    progress = { (progress.done.toFloat() / progress.total.coerceAtLeast(1)).coerceIn(0f, 1f) },
+                    modifier = Modifier.fillMaxWidth(),
+                    color = NamiColors.Accent,
+                    trackColor = NamiColors.Line,
+                )
+            } else {
+                LinearProgressIndicator(
+                    modifier = Modifier.fillMaxWidth(),
+                    color = NamiColors.Accent,
+                    trackColor = NamiColors.Line,
+                )
+            }
+        } else if (progress.error != null) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = progress.error,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = NamiColors.Danger,
+                    modifier = Modifier.weight(1f),
+                )
+                IconButton(onClick = onCancel, modifier = Modifier.size(28.dp)) {
+                    Icon(Icons.Outlined.Close, contentDescription = "닫기", tint = NamiColors.Danger, modifier = Modifier.size(16.dp))
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun ImagePresetsScreen(
+    characterId: String,
+    doc: ImageGenDocument,
+    progress: ImageGenProgress,
+    isV5Medium: Boolean,
+    repository: ImageGenRepository,
+    templateRepository: ImageTemplateRepository,
+) {
+    val scope = rememberCoroutineScope()
+    val templateState by templateRepository.state.collectAsState()
+
+    var showTemplateLibrary by remember { mutableStateOf(false) }
+    var editingPresetId by remember { mutableStateOf<String?>(null) }
+    var selectionMode by remember { mutableStateOf(false) }
+    var selectedIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var showDeleteModeDialog by remember { mutableStateOf(false) }
+    var showAddPresetDialog by remember { mutableStateOf(false) }
+
+    val editingPreset = editingPresetId?.let { id -> doc.presets.firstOrNull { it.id == id } }
+
+    if (showTemplateLibrary) {
+        BackHandler { showTemplateLibrary = false }
+        TemplateLibraryView(
+            templates = templateState.templates,
+            activeTemplateId = doc.templateId,
+            onBack = { showTemplateLibrary = false },
+            onApply = { tpl ->
+                showTemplateLibrary = false
+                selectionMode = false
+                selectedIds = emptySet()
+                scope.launch { repository.applyTemplate(characterId, tpl) }
+            },
+            onToggleFavorite = { tplId -> scope.launch { templateRepository.setFavorite(tplId) } },
+            onCreateEmpty = { name ->
+                scope.launch {
+                    val emptyData = buildJsonObject {
+                        put("name", name)
+                        put("characters", JsonArray(emptyList()))
+                        put("presets", JsonArray(emptyList()))
+                    }
+                    templateRepository.addTemplate(name, emptyData)
+                }
+            },
+            onImportJson = { raw -> scope.launch { runCatching { templateRepository.importTemplateJson(raw) } } },
+            onRename = { tplId, newName -> scope.launch { templateRepository.renameTemplate(tplId, newName) } },
+            onExport = { tpl ->
+                val json = templateRepository.exportTemplateJson(tpl)
+                PlatformBridge.pickFileToSave?.invoke("프리셋 템플릿 내보내기", "${tpl.name}.json") { file ->
+                    if (file != null) {
+                        scope.launch(Dispatchers.IO) { runCatching { file.writeText(json) } }
+                    }
+                }
+            },
+            onDelete = { tplId -> scope.launch { templateRepository.deleteTemplate(tplId) } },
+        )
+        return
+    }
+
+    if (editingPreset != null) {
+        BackHandler { editingPresetId = null }
+        PresetDetailEditor(
+            characterId = characterId,
+            doc = doc,
+            preset = editingPreset,
+            progress = progress,
+            isV5Medium = isV5Medium,
+            repository = repository,
+            onBack = { editingPresetId = null },
+        )
+        return
+    }
+
+    if (selectionMode) {
+        BackHandler {
+            selectionMode = false
+            selectedIds = emptySet()
+        }
+    }
+
+    Column(modifier = Modifier.fillMaxSize()) {
+        // Top bar: either multi-select action bar or template selector bar
+        if (selectionMode) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(NamiColors.Card)
+                    .border(width = 1.dp, color = NamiColors.Line)
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Text(
+                    text = "${selectedIds.size}개 선택됨",
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                    color = NamiColors.Ink,
+                    modifier = Modifier.weight(1f),
+                )
+                val allSelected = doc.presets.isNotEmpty() && selectedIds.size == doc.presets.size
+                TextButton(
+                    onClick = {
+                        selectedIds = if (allSelected) emptySet() else doc.presets.map { it.id }.toSet()
+                    },
+                ) {
+                    Text(if (allSelected) "해제" else "전체", color = NamiColors.Ink)
+                }
+                TextButton(
+                    enabled = selectedIds.isNotEmpty() && !progress.running,
+                    onClick = {
+                        val ordered = doc.presets.filter { it.id in selectedIds }.map { it.id }
+                        selectionMode = false
+                        selectedIds = emptySet()
+                        repository.generatePresetsQueue(characterId, ordered)
+                    },
+                ) {
+                    Text("생성", color = if (selectedIds.isNotEmpty()) NamiColors.Accent else NamiColors.Sub)
+                }
+                TextButton(
+                    enabled = selectedIds.isNotEmpty(),
+                    onClick = { showDeleteModeDialog = true },
+                ) {
+                    Text("삭제", color = if (selectedIds.isNotEmpty()) NamiColors.Danger else NamiColors.Sub)
+                }
+                IconButton(
+                    onClick = {
+                        selectionMode = false
+                        selectedIds = emptySet()
+                    },
+                ) {
+                    Icon(Icons.Outlined.Close, contentDescription = "선택 닫기", tint = NamiColors.Sub)
+                }
+            }
+        } else {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                val barShape = RoundedCornerShape(12.dp)
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(barShape)
+                        .background(NamiColors.Card)
+                        .border(1.dp, NamiColors.Line, barShape)
+                        .clickable { showTemplateLibrary = true }
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Icon(Icons.Outlined.Menu, contentDescription = "템플릿 목록", tint = NamiColors.Ink, modifier = Modifier.size(18.dp))
+                    Text(
+                        text = doc.templateName?.ifBlank { null } ?: "프리셋 템플릿 불러오기",
+                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                        color = NamiColors.Ink,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Text(
+                        text = "${doc.presets.size}개",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = NamiColors.Sub,
+                    )
+                }
+                if (doc.presets.isNotEmpty()) {
+                    IconButton(
+                        onClick = {
+                            selectionMode = true
+                            selectedIds = emptySet()
+                        },
+                    ) {
+                        Icon(Icons.Outlined.SelectAll, contentDescription = "선택 모드", tint = NamiColors.Ink)
+                    }
+                }
+                IconButton(onClick = { showAddPresetDialog = true }) {
+                    Icon(Icons.Outlined.Add, contentDescription = "프리셋 추가", tint = NamiColors.Ink)
+                }
+            }
+        }
+
+        GenerationProgressBanner(
+            progress = progress,
+            onCancel = { repository.cancelGeneration(characterId) },
+        )
+
+        if (doc.presets.isEmpty()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(24.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Text(
+                        text = "불러온 프리셋이 없어요.",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = NamiColors.Ink,
+                    )
+                    Text(
+                        text = "프리셋 템플릿을 불러오면 캐릭터 태그블록만 연결해 감정·포즈 에셋을 한 번에 생성할 수 있어요.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = NamiColors.Sub,
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(
+                            onClick = { showTemplateLibrary = true },
+                            colors = ButtonDefaults.buttonColors(containerColor = NamiColors.Ink, contentColor = NamiColors.Card),
+                        ) {
+                            Text("프리셋 템플릿 선택")
+                        }
+                        templateState.favoriteTemplate?.takeIf { it.presetCount > 0 }?.let { fav ->
+                            OutlinedButton(onClick = { scope.launch { repository.applyTemplate(characterId, fav) } }) {
+                                Text("기본(${fav.name}) 바로 불러오기", color = NamiColors.Ink)
+                            }
+                        }
+                    }
+                }
+            }
+        } else {
+            LazyVerticalGrid(
+                columns = GridCells.Adaptive(minSize = 136.dp),
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                items(doc.presets, key = { it.id }) { preset ->
+                    val isSelected = preset.id in selectedIds
+                    val previewImg = preset.images.firstOrNull { it.selected } ?: preset.images.lastOrNull()
+                    val previewFile = previewImg?.let { repository.imageFile(characterId, it.file) }
+                    val bmp = rememberDiskImageBitmap(previewFile)
+                    val cardShape = RoundedCornerShape(16.dp)
+
+                    Column(
+                        modifier = Modifier
+                            .clip(cardShape)
+                            .background(NamiColors.Card)
+                            .border(
+                                width = if (isSelected) 2.dp else 1.dp,
+                                color = if (isSelected) NamiColors.Accent else NamiColors.Line,
+                                shape = cardShape,
+                            )
+                            .combinedClickable(
+                                onClick = {
+                                    if (selectionMode) {
+                                        selectedIds = if (isSelected) selectedIds - preset.id else selectedIds + preset.id
+                                    } else {
+                                        editingPresetId = preset.id
+                                    }
+                                },
+                                onLongClick = {
+                                    if (!selectionMode) {
+                                        selectionMode = true
+                                        selectedIds = setOf(preset.id)
+                                    } else {
+                                        selectedIds = if (isSelected) selectedIds - preset.id else selectedIds + preset.id
+                                    }
+                                },
+                            )
+                            .padding(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .aspectRatio(1f)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(NamiColors.SurfaceMuted),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            if (bmp != null) {
+                                Image(
+                                    bitmap = bmp,
+                                    contentDescription = preset.name,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize(),
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Outlined.Image,
+                                    contentDescription = null,
+                                    tint = NamiColors.Sub.copy(alpha = 0.5f),
+                                    modifier = Modifier.size(28.dp),
+                                )
+                            }
+                            if (preset.images.isNotEmpty()) {
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.BottomEnd)
+                                        .padding(6.dp)
+                                        .clip(RoundedCornerShape(50))
+                                        .background(Color.Black.copy(alpha = 0.6f))
+                                        .padding(horizontal = 7.dp, vertical = 2.dp),
+                                ) {
+                                    Text(
+                                        text = "${preset.images.size}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = Color.White,
+                                    )
+                                }
+                            }
+                            if (selectionMode) {
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.TopEnd)
+                                        .padding(6.dp)
+                                        .size(22.dp)
+                                        .clip(CircleShape)
+                                        .background(if (isSelected) NamiColors.Accent else Color.Black.copy(alpha = 0.35f))
+                                        .border(1.5.dp, Color.White, CircleShape),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    if (isSelected) {
+                                        Icon(Icons.Filled.Check, contentDescription = null, tint = Color.White, modifier = Modifier.size(14.dp))
+                                    }
+                                }
+                            }
+                        }
+                        Text(
+                            text = preset.name.ifBlank { "(이름 없음)" },
+                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                            color = NamiColors.Ink,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    // ---- Delete Mode Dialog (Images Only vs Full Preset) ----
+    if (showDeleteModeDialog) {
+        val targetIds = selectedIds
+        val imgCount = doc.presets.filter { it.id in targetIds }.sumOf { it.images.size }
+        AlertDialog(
+            onDismissRequest = { showDeleteModeDialog = false },
+            containerColor = NamiColors.Card,
+            title = { Text("선택한 프리셋 삭제 (${targetIds.size}개)") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "어떤 방식으로 삭제할까요?",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = NamiColors.Ink,
+                    )
+                    OutlinedButton(
+                        onClick = {
+                            showDeleteModeDialog = false
+                            selectionMode = false
+                            selectedIds = emptySet()
+                            scope.launch { repository.deletePresetImagesOnly(characterId, targetIds) }
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text("이미지만 삭제 (${imgCount}장) · 프리셋 설정 유지", color = NamiColors.Ink)
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            showDeleteModeDialog = false
+                            selectionMode = false
+                            selectedIds = emptySet()
+                            scope.launch { repository.deletePresets(characterId, targetIds) }
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text("프리셋 자체 삭제 (이미지 + 프리셋 설정 모두 삭제)", color = NamiColors.Danger)
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showDeleteModeDialog = false }) { Text("취소", color = NamiColors.Sub) }
+            },
+        )
+    }
+
+    // ---- Add Single Preset Dialog ----
+    if (showAddPresetDialog) {
+        var presetName by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { showAddPresetDialog = false },
+            containerColor = NamiColors.Card,
+            title = { Text("새 프리셋 추가") },
+            text = {
+                OutlinedTextField(
+                    value = presetName,
+                    onValueChange = { presetName = it },
+                    label = { Text("프리셋 이름") },
+                    placeholder = { Text("예: 기쁨, 놀람, 전투") },
+                    singleLine = true,
+                    colors = presetFieldColors(),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val name = presetName.trim().ifEmpty { "프리셋 ${doc.presets.size + 1}" }
+                        showAddPresetDialog = false
+                        scope.launch {
+                            val newId = repository.addPreset(characterId, name)
+                            editingPresetId = newId
+                        }
+                    },
+                ) { Text("추가", color = NamiColors.Ink) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showAddPresetDialog = false }) { Text("취소", color = NamiColors.Sub) }
+            },
+        )
+    }
+}
+
+@Composable
+private fun TemplateLibraryView(
+    templates: List<SavedImageTemplate>,
+    activeTemplateId: String?,
+    onBack: () -> Unit,
+    onApply: (SavedImageTemplate) -> Unit,
+    onToggleFavorite: (String) -> Unit,
+    onCreateEmpty: (String) -> Unit,
+    onImportJson: (String) -> Unit,
+    onRename: (String, String) -> Unit,
+    onExport: (SavedImageTemplate) -> Unit,
+    onDelete: (String) -> Unit,
+) {
+    var showCreateDialog by remember { mutableStateOf(false) }
+    var renameTarget by remember { mutableStateOf<SavedImageTemplate?>(null) }
+
+    Column(modifier = Modifier.fillMaxSize()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            IconButton(onClick = onBack) {
+                Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "뒤로", tint = NamiColors.Ink)
+            }
+            Text(
+                text = "프리셋 템플릿",
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                color = NamiColors.Ink,
+                modifier = Modifier.weight(1f),
+            )
+            OutlinedButton(onClick = { showCreateDialog = true }) {
+                Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(4.dp))
+                Text("새 템플릿", color = NamiColors.Ink)
+            }
+            if (PlatformBridge.pickFileToOpen != null) {
+                OutlinedButton(
+                    onClick = {
+                        PlatformBridge.pickFileToOpen?.invoke("프리셋 템플릿 JSON 업로드", "*.json") { file ->
+                            if (file != null) {
+                                runCatching { file.readText() }.getOrNull()?.let(onImportJson)
+                            }
+                        }
+                    },
+                ) {
+                    Icon(Icons.Outlined.UploadFile, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("업로드", color = NamiColors.Ink)
+                }
+            }
+        }
+
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            items(templates, key = { it.id }) { tpl ->
+                val isCurrent = tpl.id == activeTemplateId
+                var menuOpen by remember { mutableStateOf(false) }
+                val shape = RoundedCornerShape(14.dp)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(shape)
+                        .background(NamiColors.Card)
+                        .border(if (isCurrent) 1.5.dp else 1.dp, if (isCurrent) NamiColors.Accent else NamiColors.Line, shape)
+                        .clickable { onApply(tpl) }
+                        .padding(horizontal = 12.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    IconButton(onClick = { onToggleFavorite(tpl.id) }, modifier = Modifier.size(32.dp)) {
+                        Icon(
+                            imageVector = if (tpl.favorite) Icons.Filled.Star else Icons.Outlined.StarBorder,
+                            contentDescription = "기본 즐겨찾기",
+                            tint = if (tpl.favorite) Color(0xFFF59E0B) else NamiColors.Sub,
+                        )
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = tpl.name,
+                            style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold),
+                            color = NamiColors.Ink,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = "프리셋 ${tpl.presetCount}개" + if (tpl.isBuiltIn) " · 내장" else "",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = NamiColors.Sub,
+                        )
+                    }
+                    Box {
+                        IconButton(onClick = { menuOpen = true }) {
+                            Icon(Icons.Outlined.MoreVert, contentDescription = "더보기", tint = NamiColors.Sub)
+                        }
+                        DropdownMenu(
+                            expanded = menuOpen,
+                            onDismissRequest = { menuOpen = false },
+                            containerColor = NamiColors.Card,
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text("이 템플릿 적용") },
+                                onClick = { menuOpen = false; onApply(tpl) },
+                            )
+                            DropdownMenuItem(
+                                text = { Text("이름 변경") },
+                                onClick = { menuOpen = false; renameTarget = tpl },
+                            )
+                            if (PlatformBridge.pickFileToSave != null) {
+                                DropdownMenuItem(
+                                    text = { Text("JSON 내보내기") },
+                                    onClick = { menuOpen = false; onExport(tpl) },
+                                )
+                            }
+                            if (!tpl.isBuiltIn) {
+                                DropdownMenuItem(
+                                    text = { Text("삭제", color = NamiColors.Danger) },
+                                    onClick = { menuOpen = false; onDelete(tpl.id) },
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showCreateDialog) {
+        var name by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { showCreateDialog = false },
+            containerColor = NamiColors.Card,
+            title = { Text("새 프리셋 템플릿") },
+            text = {
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    label = { Text("템플릿 이름") },
+                    singleLine = true,
+                    colors = presetFieldColors(),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = name.isNotBlank(),
+                    onClick = {
+                        val clean = name.trim()
+                        showCreateDialog = false
+                        onCreateEmpty(clean)
+                    },
+                ) { Text("생성", color = NamiColors.Ink) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showCreateDialog = false }) { Text("취소", color = NamiColors.Sub) }
+            },
+        )
+    }
+
+    renameTarget?.let { target ->
+        var name by remember(target) { mutableStateOf(target.name) }
+        AlertDialog(
+            onDismissRequest = { renameTarget = null },
+            containerColor = NamiColors.Card,
+            title = { Text("템플릿 이름 변경") },
+            text = {
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    singleLine = true,
+                    colors = presetFieldColors(),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = name.isNotBlank(),
+                    onClick = {
+                        val clean = name.trim()
+                        renameTarget = null
+                        onRename(target.id, clean)
+                    },
+                ) { Text("저장", color = NamiColors.Ink) }
+            },
+            dismissButton = {
+                TextButton(onClick = { renameTarget = null }) { Text("취소", color = NamiColors.Sub) }
+            },
+        )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun PresetDetailEditor(
+    characterId: String,
+    doc: ImageGenDocument,
+    preset: ImagePreset,
+    progress: ImageGenProgress,
+    isV5Medium: Boolean,
+    repository: ImageGenRepository,
+    onBack: () -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    var zoomedFile by remember { mutableStateOf<File?>(null) }
+    var replacingSlot by remember { mutableStateOf<ImagePresetSlot?>(null) }
+    var showAddSlotDialog by remember { mutableStateOf(false) }
+    var showEditMetaDialog by remember { mutableStateOf(false) }
+
+    var assetPrompt by remember(preset.id, preset.assetPrompt) { mutableStateOf(preset.assetPrompt) }
+    var assetNegative by remember(preset.id, preset.assetNegative) { mutableStateOf(preset.assetNegative) }
+
+    Column(modifier = Modifier.fillMaxSize()) {
+        // Header bar
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 8.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            IconButton(onClick = onBack) {
+                Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "프리셋 목록으로", tint = NamiColors.Ink)
+            }
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .clickable { showEditMetaDialog = true },
+            ) {
+                Text(
+                    text = preset.name,
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                    color = NamiColors.Ink,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = "${preset.imageType} · ${(preset.size ?: ImageSizeSpec.Portrait).label}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = NamiColors.Sub,
+                )
+            }
+            TextButton(onClick = { showEditMetaDialog = true }) {
+                Text("정보 수정", color = NamiColors.Sub)
+            }
+        }
+
+        GenerationProgressBanner(
+            progress = progress,
+            onCancel = { repository.cancelGeneration(characterId) },
+        )
+
+        LazyColumn(
+            modifier = Modifier.weight(1f),
+            contentPadding = PaddingValues(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            // Generated images strip
+            if (preset.images.isNotEmpty()) {
+                item(key = "preset_images") {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState())
+                            .padding(horizontal = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        preset.images.forEach { img ->
+                            val file = repository.imageFile(characterId, img.file)
+                            val bmp = rememberDiskImageBitmap(file)
+                            val shape = RoundedCornerShape(12.dp)
+                            Column(
+                                modifier = Modifier
+                                    .width(116.dp)
+                                    .clip(shape)
+                                    .background(NamiColors.Card)
+                                    .border(if (img.selected) 2.dp else 1.dp, if (img.selected) NamiColors.Accent else NamiColors.Line, shape)
+                                    .padding(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(132.dp)
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(NamiColors.SurfaceMuted)
+                                        .clickable { zoomedFile = file },
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    if (bmp != null) {
+                                        Image(
+                                            bitmap = bmp,
+                                            contentDescription = preset.name,
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier.fillMaxSize(),
+                                        )
+                                    }
+                                }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    IconButton(
+                                        onClick = { scope.launch { repository.togglePresetImageSelected(characterId, preset.id, img.id) } },
+                                        modifier = Modifier.size(28.dp),
+                                    ) {
+                                        Icon(
+                                            imageVector = if (img.selected) Icons.Outlined.CheckBox else Icons.Outlined.CheckBoxOutlineBlank,
+                                            contentDescription = "봇 적용",
+                                            tint = if (img.selected) NamiColors.Accent else NamiColors.Sub,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                    }
+                                    IconButton(
+                                        onClick = { scope.launch { repository.deletePresetImage(characterId, preset.id, img.id) } },
+                                        modifier = Modifier.size(28.dp),
+                                    ) {
+                                        Icon(Icons.Outlined.Delete, contentDescription = "이미지 삭제", tint = NamiColors.Danger, modifier = Modifier.size(16.dp))
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Character slots
+            items(preset.chars, key = { it.slotId }) { slot ->
+                PresetSlotCard(
+                    slot = slot,
+                    allSlots = preset.chars,
+                    doc = doc,
+                    isV5Medium = isV5Medium,
+                    onSwapCharacter = { replacingSlot = slot },
+                    onRemoveSlot = { scope.launch { repository.removePresetSlot(characterId, preset.id, slot.slotId) } },
+                    onToggleBlock = { path ->
+                        scope.launch { repository.togglePresetSlotBlock(characterId, preset.id, slot.slotId, path) }
+                    },
+                    onSetPos = { mode, col, row ->
+                        scope.launch { repository.setPresetSlotPos(characterId, preset.id, slot.slotId, mode, col, row) }
+                    },
+                    onUpdatePrompt = { p, n ->
+                        scope.launch { repository.updatePresetSlotPrompt(characterId, preset.id, slot.slotId, p, n) }
+                    },
+                )
+            }
+
+            item(key = "add_slot") {
+                Box(modifier = Modifier.padding(horizontal = 16.dp)) {
+                    OutlinedButton(
+                        onClick = { showAddSlotDialog = true },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("캐릭터 추가", color = NamiColors.Ink)
+                    }
+                }
+            }
+
+            // Shared Asset Prompt & Negative
+            item(key = "asset_prompts") {
+                CardPanel {
+                    Text(
+                        text = "에셋 프롬프트 (공통 · 그림체 뒤에 붙음)",
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                        color = NamiColors.Ink,
+                    )
+                    OutlinedTextField(
+                        value = assetPrompt,
+                        onValueChange = {
+                            assetPrompt = it
+                            scope.launch { repository.updatePresetMeta(characterId, preset.id, assetPrompt = it) }
+                        },
+                        placeholder = { Text("배경, 구도, 공통 분위기 태그") },
+                        minLines = 2,
+                        textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
+                        colors = presetFieldColors(),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Text(
+                        text = if (isV5Medium) "에셋 네거티브 (V5M 모델에서는 미적용)" else "에셋 네거티브",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = NamiColors.Sub,
+                    )
+                    OutlinedTextField(
+                        value = assetNegative,
+                        onValueChange = {
+                            assetNegative = it
+                            scope.launch { repository.updatePresetMeta(characterId, preset.id, assetNegative = it) }
+                        },
+                        enabled = !isV5Medium,
+                        placeholder = { Text("공통 제외 태그") },
+                        minLines = 2,
+                        textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
+                        colors = presetFieldColors(),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            }
+        }
+
+        // Bottom generate bar
+        HorizontalDivider(color = NamiColors.Line)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(NamiColors.Card)
+                .padding(horizontal = 16.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            OutlinedButton(
+                onClick = { scope.launch { repository.toggleSeedFixed(characterId) } },
+            ) {
+                Icon(
+                    imageVector = if (doc.seedFixed) Icons.Outlined.Lock else Icons.Outlined.LockOpen,
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp),
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    text = if (doc.seedFixed) "시드 고정" else "시드 랜덤",
+                    color = NamiColors.Ink,
+                )
+            }
+            Button(
+                enabled = !progress.running,
+                onClick = { repository.generatePresetsQueue(characterId, listOf(preset.id)) },
+                colors = ButtonDefaults.buttonColors(containerColor = NamiColors.Ink, contentColor = NamiColors.Card),
+                modifier = Modifier.weight(1f),
+            ) {
+                Icon(Icons.Filled.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(if (progress.running) "생성 중..." else "이미지 생성")
+            }
+        }
+    }
+
+    zoomedFile?.let { f ->
+        FullscreenImageDialog(file = f, caption = preset.name, onDismiss = { zoomedFile = null })
+    }
+
+    // Same-gender character swap dialog
+    replacingSlot?.let { slot ->
+        val sameGender = doc.characters.filter { it.gender == slot.gender }
+        AlertDialog(
+            onDismissRequest = { replacingSlot = null },
+            containerColor = NamiColors.Card,
+            title = { Text("캐릭터 변경 (${slot.gender.label})") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = "같은 성별(${slot.gender.label})의 다른 캐릭터로 교체합니다. 기존 블록·위치·캐릭터 프롬프트는 그대로 유지돼요.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = NamiColors.Sub,
+                    )
+                    TextButton(
+                        onClick = {
+                            replacingSlot = null
+                            scope.launch { repository.replacePresetSlotCharacter(characterId, preset.id, slot.slotId, null) }
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { Text("빈 자리로 비워 두기", color = NamiColors.Sub) }
+                    sameGender.forEach { c ->
+                        TextButton(
+                            onClick = {
+                                replacingSlot = null
+                                scope.launch { repository.replacePresetSlotCharacter(characterId, preset.id, slot.slotId, c.id) }
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(
+                                text = "${c.name} (${c.id})" + if (c.id == slot.characterId) " · 현재" else "",
+                                color = NamiColors.Ink,
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { replacingSlot = null }) { Text("닫기", color = NamiColors.Sub) }
+            },
+        )
+    }
+
+    // Add character slot dialog
+    if (showAddSlotDialog) {
+        AlertDialog(
+            onDismissRequest = { showAddSlotDialog = false },
+            containerColor = NamiColors.Card,
+            title = { Text("프리셋에 캐릭터 추가") },
+            text = {
+                if (doc.characters.isEmpty()) {
+                    Text("먼저 기본 탭에서 이미지 캐릭터를 추가해 주세요.", color = NamiColors.Sub)
+                } else {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        doc.characters.forEach { c ->
+                            TextButton(
+                                onClick = {
+                                    showAddSlotDialog = false
+                                    scope.launch { repository.addPresetSlot(characterId, preset.id, c.id) }
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Text("${c.name} (${c.gender.label} · ${c.id})", color = NamiColors.Ink)
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showAddSlotDialog = false }) { Text("닫기", color = NamiColors.Sub) }
+            },
+        )
+    }
+
+    // Edit preset meta dialog (name / imageType / size)
+    if (showEditMetaDialog) {
+        var nameInput by remember(preset) { mutableStateOf(preset.name) }
+        var typeInput by remember(preset) { mutableStateOf(preset.imageType) }
+        var sizeInput by remember(preset) { mutableStateOf(preset.size ?: ImageSizeSpec.Portrait) }
+        AlertDialog(
+            onDismissRequest = { showEditMetaDialog = false },
+            containerColor = NamiColors.Card,
+            title = { Text("프리셋 정보 수정") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(
+                        value = nameInput,
+                        onValueChange = { nameInput = it },
+                        label = { Text("이름") },
+                        singleLine = true,
+                        colors = presetFieldColors(),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Text("이미지 종류", style = MaterialTheme.typography.labelLarge, color = NamiColors.Sub)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf("asset" to "에셋", "icon" to "아이콘", "bg" to "배경").forEach { (k, label) ->
+                            SelectChip(label = label, selected = typeInput == k, onClick = { typeInput = k })
+                        }
+                    }
+                    Text("해상도", style = MaterialTheme.typography.labelLarge, color = NamiColors.Sub)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf(ImageSizeSpec.Portrait, ImageSizeSpec.Square, ImageSizeSpec.Landscape).forEach { sp ->
+                            SelectChip(label = sp.label, selected = sizeInput.kind == sp.kind, onClick = { sizeInput = sp })
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showEditMetaDialog = false
+                        scope.launch {
+                            repository.updatePresetMeta(
+                                characterId = characterId,
+                                presetId = preset.id,
+                                name = nameInput,
+                                imageType = typeInput,
+                                size = sizeInput,
+                            )
+                        }
+                    },
+                ) { Text("저장", color = NamiColors.Ink) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showEditMetaDialog = false }) { Text("취소", color = NamiColors.Sub) }
+            },
+        )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun PresetSlotCard(
+    slot: ImagePresetSlot,
+    allSlots: List<ImagePresetSlot>,
+    doc: ImageGenDocument,
+    isV5Medium: Boolean,
+    onSwapCharacter: () -> Unit,
+    onRemoveSlot: () -> Unit,
+    onToggleBlock: (String) -> Unit,
+    onSetPos: (String, Int, Int) -> Unit,
+    onUpdatePrompt: (String?, String?) -> Unit,
+) {
+    val linked = slot.characterId?.let { id -> doc.characters.firstOrNull { it.id == id } }
+    val activeNorms = remember(slot.blocks) { slot.blocks.map(ImageGenNames::normalizePath).toSet() }
+
+    var charPrompt by remember(slot.slotId, slot.prompt) { mutableStateOf(slot.prompt) }
+    var charNegative by remember(slot.slotId, slot.negative) { mutableStateOf(slot.negative) }
+
+    CardPanel {
+        // Slot header
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = if (linked != null) {
+                        "${linked.name} (${slot.gender.label})"
+                    } else {
+                        "빈 자리 · ${slot.gender.label} (비었음)"
+                    },
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                    color = if (linked != null) NamiColors.Ink else NamiColors.Danger,
+                )
+                if (linked == null) {
+                    Text(
+                        text = "캐릭터가 삭제되었지만 블록 ON/OFF와 캐릭터 프롬프트는 그대로 보존됩니다.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = NamiColors.Sub,
+                    )
+                }
+            }
+            TextButton(onClick = onSwapCharacter) {
+                Icon(Icons.Outlined.SwapHoriz, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(4.dp))
+                Text("캐릭터 변경", color = NamiColors.Ink)
+            }
+            IconButton(onClick = onRemoveSlot, modifier = Modifier.size(32.dp)) {
+                Icon(Icons.Outlined.Close, contentDescription = "슬롯 제거", tint = NamiColors.Sub, modifier = Modifier.size(18.dp))
+            }
+        }
+
+        // Tag blocks (real character blocks OR empty-slot gender format)
+        val displayBlocks: List<Pair<String, String>> = remember(linked, slot.gender, slot.blocks) {
+            if (linked != null) {
+                linked.blocks.filterNot { it.isFolder }.map { b -> b.path to b.path }
+            } else {
+                val baseTemplate = ImageGenNames.defaultBlocksFor(slot.gender)
+                    .filterNot { it.isFolder }
+                    .map { b ->
+                        val label = if (b.folder != null) "${b.folder}(비었음)/${b.name}" else "${b.name}(비었음)"
+                        b.path to label
+                    }
+                val baseNorms = baseTemplate.map { ImageGenNames.normalizePath(it.first) }.toSet()
+                val extras = slot.blocks
+                    .filterNot { ImageGenNames.normalizePath(it) in baseNorms }
+                    .map { it to "$it(비었음)" }
+                baseTemplate + extras
+            }
+        }
+
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            displayBlocks.forEach { (path, label) ->
+                val isOn = ImageGenNames.normalizePath(path) in activeNorms
+                SelectChip(
+                    label = label,
+                    selected = isOn,
+                    onClick = { onToggleBlock(path) },
+                )
+            }
+        }
+
+        // Position (AI's choice vs Custom 5x5 grid)
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text("위치", style = MaterialTheme.typography.labelLarge, color = NamiColors.Sub)
+            SelectChip(
+                label = "AI's choice",
+                selected = slot.pos.mode != "custom",
+                onClick = { onSetPos("auto", 0, 0) },
+            )
+            SelectChip(
+                label = "Custom",
+                selected = slot.pos.mode == "custom",
+                onClick = { onSetPos("custom", slot.pos.col.coerceIn(0, 4), slot.pos.row.coerceIn(0, 4)) },
+            )
+        }
+
+        if (slot.pos.mode == "custom") {
+            val occupiedByOthers = remember(allSlots, slot.slotId) {
+                allSlots
+                    .filter { it.slotId != slot.slotId && it.pos.mode == "custom" }
+                    .map { it.pos.col.coerceIn(0, 4) to it.pos.row.coerceIn(0, 4) }
+                    .toSet()
+            }
+            Column(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(NamiColors.SurfaceMuted)
+                    .padding(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                for (r in 0..4) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        for (c in 0..4) {
+                            val isMine = slot.pos.col == c && slot.pos.row == r
+                            val isOther = (c to r) in occupiedByOthers
+                            val cellShape = RoundedCornerShape(6.dp)
+                            Box(
+                                modifier = Modifier
+                                    .size(32.dp)
+                                    .clip(cellShape)
+                                    .background(
+                                        when {
+                                            isMine -> NamiColors.Accent
+                                            isOther -> NamiColors.Line
+                                            else -> NamiColors.Card
+                                        },
+                                    )
+                                    .border(1.dp, if (isMine) NamiColors.Accent else NamiColors.Line, cellShape)
+                                    .clickable(enabled = !isOther) { onSetPos("custom", c, r) },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                when {
+                                    isMine -> Text("●", color = Color.White, style = MaterialTheme.typography.labelSmall)
+                                    isOther -> Text("×", color = NamiColors.Sub, style = MaterialTheme.typography.labelSmall)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Character Prompt & Negative
+        OutlinedTextField(
+            value = charPrompt,
+            onValueChange = {
+                charPrompt = it
+                onUpdatePrompt(it, null)
+            },
+            label = { Text("캐릭터 프롬프트 (동작 · 표정)") },
+            minLines = 2,
+            textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
+            colors = presetFieldColors(),
+            modifier = Modifier.fillMaxWidth(),
+        )
+        OutlinedTextField(
+            value = charNegative,
+            onValueChange = {
+                charNegative = it
+                onUpdatePrompt(null, it)
+            },
+            enabled = !isV5Medium,
+            label = { Text(if (isV5Medium) "캐릭터 네거티브 (V5M 미적용)" else "캐릭터 네거티브") },
+            minLines = 1,
+            textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
+            colors = presetFieldColors(),
+            modifier = Modifier.fillMaxWidth(),
+        )
+    }
+}
+
+@Composable
+private fun presetFieldColors() = OutlinedTextFieldDefaults.colors(
+    unfocusedContainerColor = NamiColors.Card,
+    focusedContainerColor = NamiColors.Card,
+    unfocusedBorderColor = NamiColors.Line,
+    focusedBorderColor = NamiColors.Ink,
+)

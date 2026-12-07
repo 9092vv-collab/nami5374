@@ -112,6 +112,8 @@ fun MainShell(container: AppContainer) {
                 characterId = current.characterId,
                 repository = container.characterRepository,
                 imageGenRepository = container.imageGenRepository,
+                imageTemplateRepository = container.imageTemplateRepository,
+                artStyleRepository = container.artStyleRepository,
                 workshopRepository = container.workshopRepository,
                 apiRepository = container.apiRepository,
                 promptPresetRepository = container.promptPresetRepository,

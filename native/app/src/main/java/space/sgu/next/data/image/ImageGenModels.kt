@@ -159,12 +159,26 @@ data class ImageGenDocument(
     val characters: List<ImageCharacter> = emptyList(),
     val selectedCharacterId: String? = null,
     val presets: List<ImagePreset> = emptyList(),
-    /** Raw root JSON preserved so unknown keys (style, preview, etc.) are never dropped. */
+    val previewImage: String? = null,
+    val iconGallery: List<String> = emptyList(),
+    val templateId: String? = null,
+    val templateName: String? = null,
+    val seedFixed: Boolean = false,
+    val lastSeed: Long? = null,
+    /** Raw root JSON preserved so unknown keys (style, etc.) are never dropped. */
     val rawRoot: JsonObject = JsonObject(emptyMap()),
 ) {
     val selectedCharacter: ImageCharacter?
         get() = characters.firstOrNull { it.id == selectedCharacterId } ?: characters.firstOrNull()
 }
+
+data class ImageGenProgress(
+    val running: Boolean = false,
+    val label: String = "",
+    val done: Int = 0,
+    val total: Int = 0,
+    val error: String? = null,
+)
 
 object ImageGenNames {
     private val BASE_TOP_NAMES = setOf(
