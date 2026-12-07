@@ -807,9 +807,11 @@ class ImageGenRepository(
     }
 
     /**
-     * Applies a saved preset template to this character project:
-     * - Keeps existing character tag blocks untouched.
-     * - Maps template slots by gender onto existing characters (or leaves empty slots when none match).
+     * Loads a saved preset template into this character project.
+     * Each preset template is completely independent: its own characters, tag blocks, and presets
+     * are loaded fresh so editing one template never leaks into another template.
+     * Users can save/reflect edits back to the template library explicitly, or load saved characters
+     * from [SavedImageCharacterRepository].
      */
     suspend fun applyTemplate(characterId: String, template: SavedImageTemplate) {
         mutate(characterId) { doc ->
@@ -817,10 +819,12 @@ class ImageGenRepository(
             val tplChars = tplData.objList("characters")
             val tplCharById = tplChars.associateBy { it.string("id") }
 
-            // Map template block IDs -> readable path ("name" or "folder/name")
             val blockPathById = mutableMapOf<String, String>()
             val tplCharGender = mutableMapOf<String, ImageGender>()
-            for (tc in tplChars) {
+            val newCharIdByTplId = mutableMapOf<String, String>()
+            val takenCharIds = mutableListOf<String>()
+
+            val templateCharacters: List<ImageCharacter> = tplChars.mapIndexed { idx, tc ->
                 val tcid = tc.string("id")
                 val tBlocks = tc.objList("blocks")
                 val folderNameById = mutableMapOf<String, String>()
@@ -829,61 +833,64 @@ class ImageGenRepository(
                         folderNameById[b.string("id")] = b.string("name")
                     }
                 }
-                var gender = ImageGender.Girl
+                var detectedGender = ImageGender.Girl
+                val parsedBlocks = mutableListOf<ImageTagBlock>()
                 for (b in tBlocks) {
                     val bid = b.string("id")
-                    val bname = b.string("name")
-                    val fname = b.stringOrNull("folderId")?.let { folderNameById[it] } ?: b.stringOrNull("folder")
+                    val bname = b.string("name").ifBlank { "블록" }
+                    val btype = ImageBlockType.fromWire(b.stringOrNull("type"))
+                    val fname = b.stringOrNull("folderId")?.let { folderNameById[it] } ?: b.stringOrNull("folder")?.takeIf(String::isNotBlank)
                     val path = if (fname.isNullOrBlank()) bname else "$fname/$bname"
                     if (bid.isNotBlank()) blockPathById[bid] = path
                     val norm = ImageGenNames.normalize(bname)
                     if (norm.startsWith("성별") && ("남" in norm || b.string("text").contains("boy", ignoreCase = true))) {
-                        gender = ImageGender.Boy
+                        detectedGender = ImageGender.Boy
                     }
-                }
-                tplCharGender[tcid] = tc.stringOrNull("gender")?.let(ImageGender::fromWire) ?: gender
-            }
-
-            // Ensure project has at least one character if completely empty and template has characters
-            val workingChars = if (doc.characters.isEmpty() && tplChars.isNotEmpty()) {
-                val taken = mutableListOf<String>()
-                tplChars.mapIndexed { idx, tc ->
-                    val g = tplCharGender[tc.string("id")] ?: ImageGender.Girl
-                    val created = ImageGenNames.newCharacter(
-                        name = tc.string("name").ifBlank { if (g == ImageGender.Girl) "캐릭터 ${idx + 1}" else "남자" },
-                        gender = g,
-                        takenIds = taken,
+                    parsedBlocks.add(
+                        ImageTagBlock(
+                            name = bname,
+                            type = btype,
+                            text = if (btype == ImageBlockType.Folder) "" else b.string("text"),
+                            folder = if (btype == ImageBlockType.Folder) null else fname,
+                            enabled = if ("enabled" in b) b.boolean("enabled") else true,
+                            legacyId = bid.takeIf(String::isNotBlank),
+                        ),
                     )
-                    taken.add(created.id)
-                    created
                 }
-            } else {
-                doc.characters
+                val gender = tc.stringOrNull("gender")?.let(ImageGender::fromWire) ?: detectedGender
+                tplCharGender[tcid] = gender
+
+                val newId = CardFields.shortId("c", takenCharIds).also { takenCharIds.add(it) }
+                if (tcid.isNotBlank()) newCharIdByTplId[tcid] = newId
+
+                val finalBlocks = if (parsedBlocks.isNotEmpty()) parsedBlocks else ImageGenNames.defaultBlocksFor(gender)
+                ImageCharacter(
+                    id = newId,
+                    name = tc.string("name").ifBlank { if (gender == ImageGender.Girl) "캐릭터 ${idx + 1}" else "남자" },
+                    gender = gender,
+                    pinned = false,
+                    outfit = tc.stringOrNull("outfit") ?: "기본의상",
+                    size = tc.obj("size")?.let(::parseSize),
+                    freePrompt = tc.string("freePrompt"),
+                    freeNegative = tc.string("freeNegative"),
+                    blocks = finalBlocks,
+                )
             }
 
-            val girls = workingChars.filter { it.pinned && it.gender == ImageGender.Girl }
-            val boys = workingChars.filter { it.pinned && it.gender == ImageGender.Boy }
             val takenPresetIds = mutableSetOf<String>()
             val takenSlotIds = mutableSetOf<String>()
 
             val newPresets = tplData.objList("presets").map { po ->
                 val pid = ImageGenNames.newPresetId(takenPresetIds).also { takenPresetIds.add(it) }
-                var gIdx = 0
-                var bIdx = 0
                 val slots = po.objList("chars").map { so ->
                     val tcid = so.string("characterId")
                     val g = so.stringOrNull("gender")?.let(ImageGender::fromWire)
                         ?: tplCharGender[tcid]
                         ?: ImageGender.Girl
-                    val assignedChar = if (g == ImageGender.Boy) {
-                        boys.getOrNull(bIdx++) ?: boys.firstOrNull()
-                    } else {
-                        girls.getOrNull(gIdx++) ?: girls.firstOrNull()
-                    }
+                    val assignedId = newCharIdByTplId[tcid]
                     val rawRefs = so.stringList("blocks").ifEmpty { so.stringList("blockIds") }
                     val resolvedBlocks = rawRefs.mapNotNull { ref ->
                         val path = blockPathById[ref] ?: ref
-                        // Skip folder itself when child blocks are listed, keep leaf paths
                         if (tplCharById[tcid]?.objList("blocks")?.any { it.string("id") == ref && it.string("type") == "folder" } == true) {
                             null
                         } else {
@@ -893,7 +900,7 @@ class ImageGenRepository(
                     ImagePresetSlot(
                         slotId = ImageGenNames.newSlotId(takenSlotIds).also { takenSlotIds.add(it) },
                         gender = g,
-                        characterId = assignedChar?.id,
+                        characterId = assignedId,
                         blocks = resolvedBlocks,
                         prompt = so.string("prompt"),
                         negative = so.string("negative"),
@@ -913,13 +920,84 @@ class ImageGenRepository(
             }
 
             doc.copy(
-                characters = workingChars,
-                selectedCharacterId = doc.selectedCharacterId ?: workingChars.firstOrNull()?.id,
+                characters = templateCharacters,
+                selectedCharacterId = templateCharacters.firstOrNull()?.id,
                 presets = newPresets,
                 templateId = template.id,
                 templateName = template.name,
             )
         }
+    }
+
+    /** Exports the currently open characters & presets as a self-contained template payload. */
+    fun exportAsTemplateData(doc: ImageGenDocument): JsonObject = buildJsonObject {
+        put("name", doc.templateName ?: "프리셋 템플릿")
+        put(
+            "characters",
+            JsonArray(
+                doc.characters.map { c ->
+                    buildJsonObject {
+                        put("id", c.id)
+                        put("name", c.name)
+                        put("gender", c.gender.wireValue)
+                        c.outfit?.let { put("outfit", it) }
+                        if (c.freePrompt.isNotBlank()) put("freePrompt", c.freePrompt)
+                        if (c.freeNegative.isNotBlank()) put("freeNegative", c.freeNegative)
+                        put("blocks", CharBlockDefaultsRepository.serializeBlocks(c.blocks))
+                    }
+                },
+            ),
+        )
+        put(
+            "presets",
+            JsonArray(
+                doc.presets.map { p ->
+                    buildJsonObject {
+                        put("id", p.id)
+                        put("name", p.name)
+                        put("imageName", p.imageName)
+                        put("imageType", p.imageType)
+                        p.size?.let { s ->
+                            put(
+                                "size",
+                                buildJsonObject {
+                                    put("kind", s.kind)
+                                    put("width", s.width)
+                                    put("height", s.height)
+                                },
+                            )
+                        }
+                        if (p.assetPrompt.isNotBlank()) put("assetPrompt", p.assetPrompt)
+                        if (p.assetNegative.isNotBlank()) put("assetNegative", p.assetNegative)
+                        put(
+                            "chars",
+                            JsonArray(
+                                p.chars.map { slot ->
+                                    buildJsonObject {
+                                        put("slotId", slot.slotId)
+                                        put("gender", slot.gender.wireValue)
+                                        slot.characterId?.let { put("characterId", it) }
+                                        put("blocks", JsonArray(slot.blocks.map(::JsonPrimitive)))
+                                        if (slot.prompt.isNotBlank()) put("prompt", slot.prompt)
+                                        if (slot.negative.isNotBlank()) put("negative", slot.negative)
+                                        put(
+                                            "pos",
+                                            buildJsonObject {
+                                                put("mode", slot.pos.mode)
+                                                if (slot.pos.mode == "custom") {
+                                                    put("col", slot.pos.col)
+                                                    put("row", slot.pos.row)
+                                                }
+                                            },
+                                        )
+                                    }
+                                },
+                            ),
+                        )
+                    }
+                },
+            ),
+        )
     }
 
     /** Generates a single free-prompt image for the selected character (icon/test image). */

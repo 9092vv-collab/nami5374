@@ -123,6 +123,20 @@ class ImageTemplateRepository(
         },
     )
 
+    /** Explicitly saves/reflects the currently open characters & presets into [templateId]. */
+    suspend fun saveDocumentToTemplate(templateId: String, templateData: JsonObject) {
+        mutateStored { items ->
+            items.map { item ->
+                if (item.string("id") != templateId) item
+                else {
+                    val name = item.string("name")
+                    val nextData = JsonObject(templateData + ("name" to JsonPrimitive(name)))
+                    JsonObject(item + mapOf("edited" to JsonPrimitive(true), "data" to nextData))
+                }
+            }
+        }
+    }
+
     /**
      * Updates the blocks of all template characters matching [gender] inside [templateId],
      * marking the template as user-edited so built-in refresh will not overwrite it.

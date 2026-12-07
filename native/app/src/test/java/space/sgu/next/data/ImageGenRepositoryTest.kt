@@ -263,33 +263,63 @@ class ImageGenRepositoryTest {
         assertTrue(afterUndress.findBlockByPath("상반신(탈의)")!!.enabled)
         assertFalse(afterUndress.findBlockByPath("기본의상/상반신")!!.enabled)
 
-        // Pinned-only applyTemplate: only g2 is pinned -> template slot gets g2 (not unpinned g1)
-        repo.togglePin("c888", g2)
-        val tpl = space.sgu.next.data.image.SavedImageTemplate(
-            id = "t1",
-            name = "테스트템플릿",
+        // Template isolation: applyTemplate loads that template's own characters cleanly (does NOT leak edits from another template)
+        val tplA = space.sgu.next.data.image.SavedImageTemplate(
+            id = "tA",
+            name = "템플릿A",
             presetCount = 1,
             favorite = false,
             isBuiltIn = false,
             data = buildJsonObject {
                 put("characters", JsonArray(listOf(buildJsonObject {
-                    put("id", "tc1")
+                    put("id", "tcA")
+                    put("name", "에이")
                     put("gender", "girl")
-                    put("blocks", JsonArray(emptyList()))
+                    put("blocks", JsonArray(listOf(buildJsonObject {
+                        put("name", "얼굴")
+                        put("type", "prompt")
+                        put("text", "blue eyes")
+                    })))
                 })))
                 put("presets", JsonArray(listOf(buildJsonObject {
                     put("name", "미소")
                     put("chars", JsonArray(listOf(buildJsonObject {
-                        put("characterId", "tc1")
+                        put("characterId", "tcA")
                         put("gender", "girl")
                         put("blocks", JsonArray(listOf(JsonPrimitive("얼굴"))))
                     })))
                 })))
             },
         )
-        repo.applyTemplate("c888", tpl)
-        val slotCharId = repo.load("c888").presets.first().chars.first().characterId
-        assertEquals(g2, slotCharId)
+        val tplB = space.sgu.next.data.image.SavedImageTemplate(
+            id = "tB",
+            name = "템플릿B",
+            presetCount = 1,
+            favorite = false,
+            isBuiltIn = false,
+            data = buildJsonObject {
+                put("characters", JsonArray(listOf(buildJsonObject {
+                    put("id", "tcB")
+                    put("name", "비")
+                    put("gender", "girl")
+                    put("blocks", JsonArray(listOf(buildJsonObject {
+                        put("name", "얼굴")
+                        put("type", "prompt")
+                        put("text", "green eyes")
+                    })))
+                })))
+                put("presets", JsonArray(emptyList()))
+            },
+        )
+        repo.applyTemplate("c888", tplA)
+        val charA = repo.load("c888").characters.first()
+        assertEquals("blue eyes", charA.findBlockByPath("얼굴")?.text)
+        assertEquals(charA.id, repo.load("c888").presets.first().chars.first().characterId)
+        // Edit charA's block, then switch to tplB -> tplB must NOT have charA's edit
+        repo.updateBlock("c888", charA.id, "얼굴", newText = "red eyes")
+        repo.applyTemplate("c888", tplB)
+        val charB = repo.load("c888").characters.first()
+        assertEquals("green eyes", charB.findBlockByPath("얼굴")?.text)
 
         // Saved character add + overwrite
         val saved = space.sgu.next.data.image.SavedImageCharacter(
@@ -300,8 +330,8 @@ class ImageGenRepositoryTest {
         )
         val addedId = repo.addCharacterFromSaved("c888", saved)
         assertEquals("red eyes", repo.load("c888").characters.first { it.id == addedId }.findBlockByPath("커스텀블록")?.text)
-        repo.overwriteCharacterFromSaved("c888", g1, saved)
-        assertEquals(1, repo.load("c888").characters.first { it.id == g1 }.blocks.size)
+        repo.overwriteCharacterFromSaved("c888", charB.id, saved)
+        assertEquals(1, repo.load("c888").characters.first { it.id == charB.id }.blocks.size)
 
         // <nami_edit> unescaped multiline partial patch parsing & CardWorkshopBridge application
         val rawAiReply = """

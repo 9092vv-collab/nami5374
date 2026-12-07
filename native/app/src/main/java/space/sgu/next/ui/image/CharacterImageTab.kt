@@ -226,7 +226,6 @@ fun CharacterImageTab(
                     selectedId = selectedChar?.id,
                     onSelectCharacter = { id -> scope.launch { repository.selectCharacter(characterId, id) } },
                     onAddCharacter = { showAddChar = true },
-                    onTogglePin = { id -> scope.launch { repository.togglePin(characterId, id) } },
                     onCharacterMenu = { c -> menuChar = c },
                     onToggleBlock = { cid, path -> scope.launch { repository.toggleBlock(characterId, cid, path) } },
                     onOpenBlock = { cid, block ->

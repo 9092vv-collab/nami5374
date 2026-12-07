@@ -55,7 +55,6 @@ fun TagBlockSection(
     selectedId: String?,
     onSelectCharacter: (String) -> Unit,
     onAddCharacter: () -> Unit,
-    onTogglePin: (String) -> Unit,
     onCharacterMenu: (ImageCharacter) -> Unit,
     onToggleBlock: (charId: String, blockPath: String) -> Unit,
     onOpenBlock: (charId: String, block: ImageTagBlock) -> Unit,
@@ -101,13 +100,6 @@ fun TagBlockSection(
                     text = "${current.id} · ${current.gender.wireValue}",
                     style = MaterialTheme.typography.labelSmall,
                     color = NamiColors.Sub,
-                )
-            }
-            IconButton(onClick = { onTogglePin(current.id) }) {
-                Icon(
-                    imageVector = if (current.pinned) Icons.Filled.Star else Icons.Outlined.StarBorder,
-                    contentDescription = if (current.pinned) "템플릿 고정 해제" else "템플릿에 고정",
-                    tint = if (current.pinned) NamiColors.Accent else NamiColors.Sub,
                 )
             }
             IconButton(onClick = { onCharacterMenu(current) }) {

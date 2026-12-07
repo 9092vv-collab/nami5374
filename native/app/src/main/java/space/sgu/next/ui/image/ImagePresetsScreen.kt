@@ -271,15 +271,25 @@ fun ImagePresetsScreen(
                 selectedIds = emptySet()
                 scope.launch { repository.applyTemplate(characterId, tpl) }
             },
-            onToggleFavorite = { tplId -> scope.launch { templateRepository.setFavorite(tplId) } },
-            onCreateEmpty = { name ->
+            onSaveCurrentToTemplate = { tplId ->
                 scope.launch {
-                    val emptyData = buildJsonObject {
-                        put("name", name)
-                        put("characters", JsonArray(emptyList()))
-                        put("presets", JsonArray(emptyList()))
+                    val data = repository.exportAsTemplateData(doc)
+                    templateRepository.saveDocumentToTemplate(tplId, data)
+                }
+            },
+            onToggleFavorite = { tplId -> scope.launch { templateRepository.setFavorite(tplId) } },
+            onCreateEmpty = { name, copyCurrent ->
+                scope.launch {
+                    val data = if (copyCurrent) {
+                        repository.exportAsTemplateData(doc)
+                    } else {
+                        buildJsonObject {
+                            put("name", name)
+                            put("characters", JsonArray(emptyList()))
+                            put("presets", JsonArray(emptyList()))
+                        }
                     }
-                    templateRepository.addTemplate(name, emptyData)
+                    templateRepository.addTemplate(name, data)
                 }
             },
             onImportJson = { raw -> scope.launch { runCatching { templateRepository.importTemplateJson(raw) } } },
@@ -669,8 +679,9 @@ private fun TemplateLibraryView(
     activeTemplateId: String?,
     onBack: () -> Unit,
     onApply: (SavedImageTemplate) -> Unit,
+    onSaveCurrentToTemplate: (String) -> Unit,
     onToggleFavorite: (String) -> Unit,
-    onCreateEmpty: (String) -> Unit,
+    onCreateEmpty: (String, Boolean) -> Unit,
     onImportJson: (String) -> Unit,
     onRename: (String, String) -> Unit,
     onExport: (SavedImageTemplate) -> Unit,
@@ -678,6 +689,13 @@ private fun TemplateLibraryView(
 ) {
     var showCreateDialog by remember { mutableStateOf(false) }
     var renameTarget by remember { mutableStateOf<SavedImageTemplate?>(null) }
+    var saveNotice by remember { mutableStateOf<String?>(null) }
+
+    if (showCreateDialog || renameTarget != null) {
+        BackHandler {
+            if (showCreateDialog) showCreateDialog = false else renameTarget = null
+        }
+    }
 
     Column(modifier = Modifier.fillMaxSize()) {
         Row(
@@ -718,6 +736,15 @@ private fun TemplateLibraryView(
             }
         }
 
+        if (saveNotice != null) {
+            Text(
+                text = saveNotice!!,
+                style = MaterialTheme.typography.bodySmall,
+                color = NamiColors.Accent,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+            )
+        }
+
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
@@ -754,10 +781,22 @@ private fun TemplateLibraryView(
                             overflow = TextOverflow.Ellipsis,
                         )
                         Text(
-                            text = "프리셋 ${tpl.presetCount}개" + if (tpl.isBuiltIn) " · 내장" else "",
+                            text = "프리셋 ${tpl.presetCount}개" +
+                                (if (tpl.isBuiltIn) " · 내장" else "") +
+                                (if (isCurrent) " · 열림" else ""),
                             style = MaterialTheme.typography.bodySmall,
-                            color = NamiColors.Sub,
+                            color = if (isCurrent) NamiColors.Accent else NamiColors.Sub,
                         )
+                    }
+                    if (isCurrent) {
+                        OutlinedButton(
+                            onClick = {
+                                onSaveCurrentToTemplate(tpl.id)
+                                saveNotice = "'${tpl.name}'에 현재 상태를 저장(반영)했어요."
+                            },
+                        ) {
+                            Text("저장(반영)", color = NamiColors.Ink)
+                        }
                     }
                     Box {
                         IconButton(onClick = { menuOpen = true }) {
@@ -769,8 +808,16 @@ private fun TemplateLibraryView(
                             containerColor = NamiColors.Card,
                         ) {
                             DropdownMenuItem(
-                                text = { Text("이 템플릿 적용") },
+                                text = { Text("이 템플릿 열기") },
                                 onClick = { menuOpen = false; onApply(tpl) },
+                            )
+                            DropdownMenuItem(
+                                text = { Text("현재 상태 여기에 저장(반영)") },
+                                onClick = {
+                                    menuOpen = false
+                                    onSaveCurrentToTemplate(tpl.id)
+                                    saveNotice = "'${tpl.name}'에 현재 상태를 저장(반영)했어요."
+                                },
                             )
                             DropdownMenuItem(
                                 text = { Text("이름 변경") },
@@ -797,27 +844,48 @@ private fun TemplateLibraryView(
 
     if (showCreateDialog) {
         var name by remember { mutableStateOf("") }
+        var copyCurrent by remember { mutableStateOf(true) }
         AlertDialog(
             onDismissRequest = { showCreateDialog = false },
             containerColor = NamiColors.Card,
             title = { Text("새 프리셋 템플릿") },
             text = {
-                OutlinedTextField(
-                    value = name,
-                    onValueChange = { name = it },
-                    label = { Text("템플릿 이름") },
-                    singleLine = true,
-                    colors = presetFieldColors(),
-                    modifier = Modifier.fillMaxWidth(),
-                )
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(
+                        value = name,
+                        onValueChange = { name = it },
+                        label = { Text("템플릿 이름") },
+                        singleLine = true,
+                        colors = presetFieldColors(),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { copyCurrent = !copyCurrent }
+                            .padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Icon(
+                            imageVector = if (copyCurrent) Icons.Outlined.CheckBox else Icons.Outlined.CheckBoxOutlineBlank,
+                            contentDescription = null,
+                            tint = if (copyCurrent) NamiColors.Accent else NamiColors.Sub,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Text("현재 열린 캐릭터 · 프리셋 상태로 저장", style = MaterialTheme.typography.bodyMedium, color = NamiColors.Ink)
+                    }
+                }
             },
             confirmButton = {
                 TextButton(
                     enabled = name.isNotBlank(),
                     onClick = {
                         val clean = name.trim()
+                        val copy = copyCurrent
                         showCreateDialog = false
-                        onCreateEmpty(clean)
+                        onCreateEmpty(clean, copy)
+                        saveNotice = "'$clean' 템플릿을 생성했어요."
                     },
                 ) { Text("생성", color = NamiColors.Ink) }
             },
