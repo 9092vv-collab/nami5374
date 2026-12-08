@@ -275,8 +275,6 @@ class WorkshopRepository(
                     ?: error("메인 프로세서 모델이 지정되지 않았습니다. 설정 › 프로세서 배정에서 모델을 선택해 주세요.")
                 val primaryProvider = api.provider(primaryModel.providerId)
                     ?: error("메인 모델에 연결된 프로바이더를 찾을 수 없습니다.")
-                val fallbackModel = api.model(api.processors.mainFallbackModelId)
-                val fallbackProvider = fallbackModel?.let { api.provider(it.providerId) }
 
                 val session = load(characterId)
                 val historyTurns = if (replaceTurnId != null) {
@@ -313,7 +311,7 @@ class WorkshopRepository(
                         imageCount = images.size,
                         assembled = assembled,
                         primary = primaryProvider to primaryModel,
-                        fallback = if (fallbackProvider != null) fallbackProvider to fallbackModel else null,
+                        fallback = null,
                     )
                 }
 
@@ -384,7 +382,9 @@ class WorkshopRepository(
         suspend fun invokeModel(provider: ProviderConfig, model: ModelConfig): Pair<VertexChatResult, String?> {
             var msgs = assembled.messages
             var prefill = assembled.prefill
-            val jsonMode = assembled.hasOutputFormat && prefill == null
+            // Never force Vertex responseMimeType="application/json": natural prose + unescaped <nami_edit>
+            // (and optional fenced JSON for structured fields) streams cleanly and avoids JSON escaping errors.
+            val jsonMode = false
             val rawBuf = StringBuilder()
             val thoughtBuf = StringBuilder()
 
@@ -444,12 +444,12 @@ class WorkshopRepository(
                     thoughtBuf.clear()
                     msgs = msgs + PromptMessage("user", builtinPromptsRepository.get("main.prefillContinue"))
                     prefill = null
-                    val retryReq = RequestLogRepository.formatMessagesPayload(msgs, model.name, provider.name, assembled.hasOutputFormat)
+                    val retryReq = RequestLogRepository.formatMessagesPayload(msgs, model.name, provider.name, false)
                     val res = vertexChatClient.chat(
                         provider = provider,
                         model = model,
                         messages = msgs,
-                        jsonMode = assembled.hasOutputFormat,
+                        jsonMode = false,
                         onDelta = ::onDelta,
                         onReasoning = ::onThought,
                     )

@@ -200,41 +200,26 @@ object BuiltinPromptsCatalog {
             "set" to "onboarding object {enabled?, mode?, title?, description?, questions?, html?, floatingButton?}",
         )
         "genFree" -> listOf(
-            "update" to "with id (character id); partial {freePrompt?: string, freeNegative?: string, blockIds?: string[] (blocks that take part when the free prompt runs; all other blocks are switched off. A block inside a folder takes part only while its folder is on: a folder is switched on when its id or any of its blocks is listed, and switched off otherwise — so list only what should be on and leave out folders the user turned off)}",
-        )
-        "genFreeRun" -> listOf(
-            "run" to "with id (character id); optional {n: 1-2, addAsIcon: boolean (default false)}. Generates with the NovelAI provider after the edits are applied (costs Anlas)",
-        )
-        "genCompress" -> listOf(
-            "compress" to "optional {format: \"webp\"|\"jpeg\" (default webp), quality: 5-100 (default 80)}. Compresses all generated images of the image template; use the defaults unless the user asks otherwise",
+            "patch" to "with id (character id); {freePrompt?: string, activeBlocks?: string[] (block/folder names to turn on)}",
         )
         "genTemplate" -> listOf(
-            "add" to "new preset {name, imageName, imageType:\"asset\"|\"emotion\", size:{kind:\"portrait\"|\"landscape\"|\"square\"|\"custom\",w?,h?}, assetPrompt, assetNegative, chars:[{characterId, blockIds:[], prompt, negative, pos}]}; $POS_RULE",
-            "update" to "with id (preset id); partial preset (same keys as add). \"chars\" replaces the whole attached-character list. characterId = the character's id (or exact name); blockIds = block ids (or exact block names) to switch on; a block inside a folder also switches its folder on",
-            "remove" to "none, with id (deletes the preset and its images)",
-            "remove_images" to "none, with id (deletes every generated image of the preset)",
-            "image" to "with id (preset id); {imageId, action:\"remove\"|\"use\"|\"unuse\"} — use = upload the image to the bot",
-            "generate" to "with id (preset id); optional {n: 1-4}. Generates images with the NovelAI provider after the edits are applied (costs Anlas)",
+            "add" to "{name, assetPrompt, chars:[{gender:\"girl\"|\"boy\", characterId, blocks:[\"경로\"|\"상반신\"|\"하반신\"], prompt, pos?:\"col,row\"|\"auto\"}]}",
+            "patch" to "with id (preset id); partial preset; chars[] merges by slotId (existing slots cannot be deleted by AI)",
         )
         "genCharacters" -> listOf(
-            "add_character" to "{name, size?, freePrompt?, freeNegative?, blocks?:[{name,type:\"prompt\"|\"negative\",text}]}",
-            "update_character" to "with id (character id); partial {name, size, freePrompt, freeNegative, outfit (folder id or exact folder name: the outfit the character wears)}",
-            "remove_character" to "none, with id (also detaches it from presets)",
-            "add_block" to "with id (character id); {name, type:\"prompt\"|\"negative\"|\"folder\", text, folderId?}. type \"folder\" makes a folder that groups blocks (no text). folderId puts the new block inside a folder: give the folder's id, or the exact name of a folder (use the name for a folder created earlier in the same response)",
-            "update_block" to "with id (character id); {blockId, name?, type?, text?, folderId?}. folderId moves the block into that folder (folder id or exact folder name); folderId: null or \"\" takes it out of its folder. A folder cannot be put inside a folder, and a block cannot change to or from type \"folder\"",
-            "remove_block" to "with id (character id); {blockId}. Removing a folder keeps its blocks and takes them out of the folder",
+            "add" to "{name, gender:\"girl\"|\"boy\", outfit?, blocks?:{\"경로\":\"태그\"}} (creates character + flat blocks; missing folders auto-created)",
+            "patch" to "with id (character id); {name?, outfit?, blocks?:{\"경로\":\"태그\"}, negative?:{\"배제 태그\":\"...\"}} (updates/creates listed paths; untouched blocks stay; AI cannot delete)",
         )
         else -> emptyList()
     }
 
     val items: List<BuiltinPromptItem> by lazy {
-        val opWarn = "op 이름(set, add …)은 앱이 알아보는 식별자이므로 그대로 두고, 값(value) 모양 설명만 수정하세요."
-        val schemaWarn = "키 이름이 아니라 설명 문구만 수정하는 항목입니다."
+        val opWarn = "op 이름(patch, append, set, add …)은 앱이 알아보는 식별자이므로 그대로 두고, 설명 문구만 수정하세요."
 
         val opItems = listOf(
             "text", "toggle", "textList", "lorebook", "regexList",
             "trigger", "biasList", "loreSettings", "onboarding",
-            "genFree", "genFreeRun", "genCompress", "genTemplate", "genCharacters",
+            "genFree", "genTemplate", "genCharacters",
         ).flatMap { kind ->
             defaultOpsFor(kind).map { (op, desc) ->
                 BuiltinPromptItem(
@@ -266,7 +251,7 @@ object BuiltinPromptsCatalog {
                 title = "출력 형식 내장 규칙",
                 where = "프롬프트 프리셋의 '출력 형식' 블록 본문이 비어 있을 때 대신 들어갑니다.",
                 defaultText = PromptBlock.DEFAULT_OUTPUT_FORMAT,
-                warn = "JSON 키(message, edits, field, op, value)를 바꾸면 앱이 편집 결과를 읽지 못할 수 있어요.",
+                warn = "<nami_edit> 태그와 edits 키 이름을 바꾸면 앱이 편집 결과를 읽지 못할 수 있어요.",
             ),
             BuiltinPromptItem(
                 key = "main.openTable",
@@ -301,7 +286,7 @@ object BuiltinPromptsCatalog {
                 group = "메인 프로세서",
                 title = "잡담 안내문",
                 where = "지시가 아니라 일반 대화일 때 유저 명령 뒤에 붙습니다.",
-                defaultText = "[Note: the user is making ordinary conversation, not giving an instruction. Reply naturally in \"message\" and return an empty \"edits\" array.]",
+                defaultText = "[Note: ordinary conversation, not an edit instruction. Reply naturally in plain text without any <nami_edit> or JSON edit block.]",
             ),
             BuiltinPromptItem(
                 key = "main.noFields",
@@ -483,53 +468,17 @@ object BuiltinPromptsCatalog {
                 defaultText = "starts with: \"[[text]]\"",
             ),
 
-            // ---- 웹 검색 ----
+            // ---- 이미지 생성 규칙 ----
             BuiltinPromptItem(
-                key = "web.results",
-                group = "웹 검색",
-                title = "검색 결과 머리말",
-                where = "[[query]] = 검색어, [[results]] = 결과 목록.",
-                defaultText = "Web search results for \"[[query]]\" (retrieved just now). Use them when relevant and mention the source URL when you rely on one.\n\n[[results]]",
-            ),
-            BuiltinPromptItem(
-                key = "web.empty",
-                group = "웹 검색",
-                title = "결과가 없을 때",
-                where = "[[query]] = 검색어.",
-                defaultText = "Web search for \"[[query]]\" returned no results (the search service may be blocked or unavailable). Answer from your own knowledge and say that search found nothing.",
-            ),
-            BuiltinPromptItem(
-                key = "web.failed",
-                group = "웹 검색",
-                title = "검색이 실패했을 때",
-                where = "[[query]] = 검색어, [[error]] = 오류 내용.",
-                defaultText = "Web search for \"[[query]]\" failed ([[error]]). Tell the user that web search is unavailable right now and answer from your own knowledge.",
-            ),
-
-            // ---- JSON 형식 설명 ----
-            BuiltinPromptItem(
-                key = "schema.message",
-                group = "JSON 형식 설명",
-                title = "메인 답: message 칸 설명",
-                where = "API JSON 스키마에 전달되는 message 설명.",
-                defaultText = "Short summary for the user, in the user's language.",
-                warn = schemaWarn,
-            ),
-            BuiltinPromptItem(
-                key = "schema.value",
-                group = "JSON 형식 설명",
-                title = "메인 답: value 칸 설명",
-                where = "API JSON 스키마에 전달되는 edits[].value 설명.",
-                defaultText = "New value. Type depends on the field and op.",
-                warn = schemaWarn,
-            ),
-            BuiltinPromptItem(
-                key = "chat.jsonOnly",
-                group = "JSON 형식 설명",
-                title = "JSON으로만 답하라는 문구",
-                where = "스키마 파라미터를 직접 받지 않는 요청에서 마지막 유저 메시지에 붙습니다. [[schema]] = JSON 스키마.",
-                defaultText = "Respond with a single JSON object only (no prose, no code fences) matching this JSON schema:\n[[schema]]",
-                warn = "지우면 모델이 JSON 형식을 어길 수 있어요.",
+                key = "guide.image",
+                group = "이미지 생성 규칙",
+                title = "이미지 태그 · 프리셋 편집 규칙",
+                where = "편집 가능 필드에 이미지 항목(genCharacters/genTemplate/genFree)이 포함될 때 자동으로 붙습니다.",
+                defaultText = "## Image tag rules\n" +
+                    "- Write NovelAI Danbooru-style English tags separated by commas.\n" +
+                    "- Outfit folders (e.g. 기본의상 -> 상의, 하의): only one outfit folder is active at a time. In presets, \"상반신\"/\"하반신\" automatically map to the active outfit folder's 상의/하의.\n" +
+                    "- Priority: \"상반신(탈의)\" overrides clothed top; \"하반신(탈의)\" overrides clothed bottom.\n" +
+                    "- Never delete characters, tag blocks, folders, presets, or preset slots (user-only).",
             ),
 
             // ---- 모델 테스트 ----

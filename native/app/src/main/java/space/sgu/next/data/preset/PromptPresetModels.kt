@@ -135,34 +135,26 @@ data class PromptBlock(
 
         const val DEFAULT_OUTPUT_FORMAT =
             "## Output format\n" +
-                "Write your brief reply for the user naturally, then append edits using EITHER raw unescaped <nami_edit> blocks (recommended for long text & partial edits — no JSON escaping of newlines or quotes needed!) OR a JSON object.\n\n" +
-                "### Option A (Recommended for text/longtext & partial edits — NO JSON escaping needed):\n" +
-                "Partial replace (only the changed part!):\n" +
-                "<nami_edit field=\"description\" op=\"patch\">\n" +
+                "Reply to the user naturally in plain text. If no fields need editing, just reply normally without any edit block.\n\n" +
+                "### Text edits (preferred — raw multiline, NO JSON escaping needed):\n" +
+                "<nami_edit field=\"<id>\" op=\"patch\">\n" +
                 "<old>\n" +
                 "exact existing text to replace\n" +
                 "</old>\n" +
                 "<new>\n" +
-                "replacement text (raw multiline, quotes \"\" allowed as-is)\n" +
+                "replacement text\n" +
                 "</new>\n" +
-                "</nami_edit>\n\n" +
-                "Append or full overwrite:\n" +
-                "<nami_edit field=\"description\" op=\"append\">\n" +
-                "text to append\n" +
                 "</nami_edit>\n" +
-                "<nami_edit field=\"firstMessage\" op=\"set\">\n" +
-                "full new text (raw multiline)\n" +
-                "</nami_edit>\n\n" +
-                "### Option B (JSON — good for structured fields like lorebook, genCharacters, genTemplate):\n" +
+                "(Also supports op=\"append\" or op=\"set\" with raw text directly inside <nami_edit>...</nami_edit>.)\n\n" +
+                "### Structured edits (lorebook, alternateGreetings, genCharacters, genTemplate, etc.):\n" +
                 "```json\n" +
-                "{\"message\": \"<brief summary>\", \"edits\": [ {\"field\": \"<field id>\", \"op\": \"patch|set|append|add|update|remove\", ...} ]}\n" +
+                "{\"edits\": [ {\"field\": \"<id>\", \"op\": \"add|update|patch|remove|set\", ...} ]}\n" +
                 "```\n" +
                 "Rules:\n" +
-                "- Use only field ids listed under \"Editable fields\". Edits for other fields are discarded.\n" +
-                "- Prefer op=\"patch\" (with old/new) or lorebook/list add/update/remove instead of rewriting entire fields.\n" +
+                "- Edit ONLY field ids listed under \"Editable fields\".\n" +
+                "- Prefer partial edits (op=\"patch\" or add/update/remove) over rewriting an entire field.\n" +
                 "- Preserve {{char}}/{{user}} placeholders unless asked otherwise.\n" +
-                "- When nothing should change, just reply naturally without any edit block.\n" +
-                "- Never paste the full character field text inside your reply message."
+                "- Do not paste full field contents into your conversational reply."
     }
 }
 

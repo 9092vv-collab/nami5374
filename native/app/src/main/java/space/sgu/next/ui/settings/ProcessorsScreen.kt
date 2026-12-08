@@ -54,7 +54,6 @@ fun ProcessorsScreen(
     onOpenModels: () -> Unit,
     onBack: () -> Unit,
 ) {
-    BackHandler(onBack = onBack)
     val state by apiRepository.state.collectAsState()
     val procs = state.processors
     val chatModels = state.chatModels()
@@ -64,6 +63,10 @@ fun ProcessorsScreen(
     var timeoutInput by remember(procs.requestTimeoutMs) { mutableStateOf((procs.requestTimeoutMs / 1000L).toString()) }
     var retriesInput by remember(procs.retries) { mutableStateOf(procs.retries.toString()) }
     var savedMsg by remember { mutableStateOf<String?>(null) }
+
+    BackHandler {
+        if (pickingKey != null) pickingKey = null else onBack()
+    }
 
     fun modelLabel(id: String?): String {
         val m = state.model(id) ?: return "미지정"
@@ -91,21 +94,11 @@ fun ProcessorsScreen(
             item(key = "main_model") {
                 GroupedCardRow(
                     index = 0,
-                    total = 2,
-                    title = "메인 모델 (기본값)",
+                    total = 1,
+                    title = "메인 모델",
                     subtitle = modelLabel(procs.mainModelId),
                     icon = Icons.Outlined.Memory,
                     onClick = { pickingKey = "modelId" },
-                )
-            }
-            item(key = "main_fallback") {
-                GroupedCardRow(
-                    index = 1,
-                    total = 2,
-                    title = "폴백 모델 (선택)",
-                    subtitle = "${modelLabel(procs.mainFallbackModelId)} · 메인 실패 시 자동 재시도",
-                    icon = Icons.Outlined.Memory,
-                    onClick = { pickingKey = "fallbackModelId" },
                 )
             }
 
@@ -175,7 +168,7 @@ fun ProcessorsScreen(
     }
 
     pickingKey?.let { key ->
-        val currentId = if (key == "modelId") procs.mainModelId else procs.mainFallbackModelId
+        val currentId = procs.mainModelId
         val options: List<Pair<String?, String>> =
             listOf(null to "해제 (미지정)") + chatModels.map { it.id to modelLabel(it.id) }
 

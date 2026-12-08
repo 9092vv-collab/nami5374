@@ -442,13 +442,20 @@ object PromptAssembler {
                         } else {
                             CardWorkshopBridge.serializeField(input.card, spec.id)
                         }
-                        val formatted = fmt
-                            .replace("{{label}}", input.builtin.fieldLabel(spec.id).ifBlank { spec.aiLabel })
-                            .replace("{{id}}", spec.id)
-                            .replace("{{value}}", value.ifBlank { input.builtin.get("main.emptyValue") })
+                        val isEmptyVal = value.isBlank() || value.trim() == "[]" || value.trim() == "{}"
+                        val label = input.builtin.fieldLabel(spec.id).ifBlank { spec.aiLabel }
+                        val formatted = if (isEmptyVal && fmt == PromptBlock.DEFAULT_FIELD_FORMAT) {
+                            val emptyLabel = value.ifBlank { input.builtin.get("main.emptyValue") }
+                            "### $label (${spec.id}): $emptyLabel"
+                        } else {
+                            fmt
+                                .replace("{{label}}", label)
+                                .replace("{{id}}", spec.id)
+                                .replace("{{value}}", value.ifBlank { input.builtin.get("main.emptyValue") })
+                        }
                         rows.add(formatted)
                     }
-                    val body = if (rows.isNotEmpty()) rows.joinToString("\n\n") else input.builtin.get("main.noFields")
+                    val body = if (rows.isNotEmpty()) rows.joinToString("\n") else input.builtin.get("main.noFields")
                     val rendered = applySlot(block.text, body)
                     if (rendered.isNotBlank()) appendMessage(out, block.effectiveRole, rendered)
                 }
@@ -607,38 +614,36 @@ object PromptAssembler {
         builtin: BuiltinPromptsRepository,
     ): String {
         val active = WorkshopFields.all.filter { it.id in editFields }
-        if (active.isEmpty()) return "(none — respond with an empty edits array)"
+        if (active.isEmpty()) return "(none — reply naturally without edit blocks)"
 
         val lines = mutableListOf<String>()
         for (f in active) {
             val lbl = builtin.fieldLabel(f.id).ifBlank { f.aiLabel }
-            lines.add("- ${f.id} — $lbl: ${f.aiDescription}")
             when (f.id) {
                 "genCharacters" -> {
-                    lines.add("    op \"add\": value = {name, gender:\"girl\"|\"boy\", outfit?, blocks?: {\"경로\": \"태그\"}} (creates character + flat blocks; missing folders auto-created)")
-                    val negHint = if (hideImageNegative) "" else ", negative?: {\"배제 태그\": \"...\"}"
-                    lines.add("    op \"patch\" (with id): value = {name?, outfit?, blocks?: {\"경로\": \"태그\"}$negHint} (updates/creates listed paths; untouched blocks stay; AI cannot delete)")
+                    val negHint = if (hideImageNegative) "" else ", negative?:{\"배제 태그\":\"...\"}"
+                    lines.add("- ${f.id} ($lbl): add {name, gender:\"girl\"|\"boy\", outfit?, blocks?:{\"경로\":\"태그\"}} | patch(id) {name?, outfit?, blocks?:{\"경로\":\"태그\"}$negHint} (AI cannot delete)")
                 }
                 "genTemplate" -> {
-                    lines.add("    op \"add\": value = {name, assetPrompt, chars: [{gender:\"girl\"|\"boy\", characterId, blocks:[\"경로\"|\"폴더명\"], prompt, pos?:\"col,row\"}]}")
-                    lines.add("    op \"patch\" (with id): value = partial preset; chars[] merges by slotId (existing slots cannot be deleted by AI)")
+                    lines.add("- ${f.id} ($lbl): add {name, assetPrompt, chars:[{gender, characterId, blocks:[\"경로\"], prompt, pos?:\"col,row\"}]} | patch(id) partial (chars merge by slotId; no delete)")
                 }
                 "genFree" -> {
-                    lines.add("    op \"patch\" (with id): value = {freePrompt?, activeBlocks?: [\"경로\"|\"폴더명\"]}")
+                    lines.add("- ${f.id} ($lbl): patch(id) {freePrompt?, activeBlocks?:[\"경로\"]}")
                 }
                 else -> {
-                    val valueHint = when (f.kind) {
-                        "toggle" -> "boolean"
-                        "textList" -> "string[] (complete list)"
-                        "lorebook" -> "entry[] (complete list: [{comment, key, secondKey?, content, mode?:normal|folder, folder?, insertOrder?, alwaysActive?, selective?, useRegex?}])"
-                        "loreSettings" -> "{scanDepth?:number|null, tokenBudget?:number|null, recursiveScanning?:boolean|null, fullWordMatching?:boolean|null}"
-                        "regexList" -> "object[] (complete list: [{comment, in, out, type, flag?, ableFlag?}])"
-                        "trigger" -> "{mode:\"lua\"|\"v2\", code:string}"
-                        "biasList" -> "object[] (complete list: [{text, value:number}])"
-                        "onboarding" -> "complete onboarding object"
-                        else -> "string (complete new text — full overwrite)"
+                    val ops = when (f.kind) {
+                        "text", "longtext" -> "patch (<old>/<new>, preferred) | append | set"
+                        "toggle" -> "set (boolean)"
+                        "textList" -> "add (string) | update(index, string) | remove(index) | set (string[])"
+                        "lorebook" -> "add ({comment, key, secondKey?, content, mode?:normal|folder, folder?, insertOrder?, alwaysActive?, selective?, useRegex?}) | update(id/comment, partial) | remove(id/comment) | set (entry[])"
+                        "loreSettings" -> "set ({scanDepth?, tokenBudget?, recursiveScanning?, fullWordMatching?})"
+                        "regexList" -> "set ([{comment, in, out, type, flag?, ableFlag?}])"
+                        "trigger" -> "set ({mode:\"lua\"|\"v2\", code})"
+                        "biasList" -> "set ([{text, value}])"
+                        "onboarding" -> "set (onboarding object)"
+                        else -> "set (string)"
                     }
-                    lines.add("    op \"set\": value = $valueHint")
+                    lines.add("- ${f.id} ($lbl) — ${f.aiDescription} | ops: $ops")
                 }
             }
         }
