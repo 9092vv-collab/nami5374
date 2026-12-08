@@ -669,9 +669,11 @@ class ImageGenRepository(
     }
 
     /**
-     * Toggles a block on a preset slot while enforcing mutual exclusion:
-     * - Top clothing (`상반신` / `기본의상/상의` / `폴더/상의`) <-> `상반신(탈의)` cannot coexist.
-     * - Bottom clothing (`하반신` / `기본의상/하의` / `폴더/하의`) <-> `하반신(탈의)` cannot coexist.
+     * Toggles a block on a preset slot while enforcing priority & mutual exclusion:
+     * - Clothed top (`상반신`, dynamically resolved from the character's active outfit folder's `상의`)
+     *   <-> `상반신(탈의)` cannot coexist.
+     * - Clothed bottom (`하반신`, dynamically resolved from the character's active outfit folder's `하의`)
+     *   <-> `하반신(탈의)` cannot coexist.
      */
     suspend fun togglePresetSlotBlock(
         characterId: String,
@@ -680,6 +682,8 @@ class ImageGenRepository(
         blockPath: String,
     ) {
         val normTarget = ImageGenNames.normalizePath(blockPath)
+        val targetIsTop = isClothedTop(blockPath)
+        val targetIsBot = isClothedBottom(blockPath)
         mutate(characterId) { doc ->
             doc.copy(
                 presets = doc.presets.map { p ->
@@ -687,17 +691,30 @@ class ImageGenRepository(
                     p.copy(
                         chars = p.chars.map { slot ->
                             if (slot.slotId != slotId) return@map slot
-                            val exists = slot.blocks.any { ImageGenNames.normalizePath(it) == normTarget }
+                            val exists = when {
+                                targetIsTop -> slot.blocks.any { isClothedTop(it) }
+                                targetIsBot -> slot.blocks.any { isClothedBottom(it) }
+                                else -> slot.blocks.any { ImageGenNames.normalizePath(it) == normTarget }
+                            }
                             val nextBlocks = if (exists) {
-                                slot.blocks.filterNot { ImageGenNames.normalizePath(it) == normTarget }
+                                when {
+                                    targetIsTop -> slot.blocks.filterNot { isClothedTop(it) }
+                                    targetIsBot -> slot.blocks.filterNot { isClothedBottom(it) }
+                                    else -> slot.blocks.filterNot { ImageGenNames.normalizePath(it) == normTarget }
+                                }
                             } else {
                                 val filtered = slot.blocks.filterNot { existing ->
-                                    (isClothedTop(blockPath) && isUndressedTop(existing)) ||
+                                    (targetIsTop && (isUndressedTop(existing) || isClothedTop(existing))) ||
                                         (isUndressedTop(blockPath) && isClothedTop(existing)) ||
-                                        (isClothedBottom(blockPath) && isUndressedBottom(existing)) ||
+                                        (targetIsBot && (isUndressedBottom(existing) || isClothedBottom(existing))) ||
                                         (isUndressedBottom(blockPath) && isClothedBottom(existing))
                                 }
-                                filtered + blockPath
+                                val canonical = when {
+                                    targetIsTop -> "상반신"
+                                    targetIsBot -> "하반신"
+                                    else -> blockPath
+                                }
+                                filtered + canonical
                             }
                             slot.copy(blocks = nextBlocks)
                         },
@@ -916,9 +933,9 @@ class ImageGenRepository(
                         if (tplCharById[tcid]?.objList("blocks")?.any { it.string("id") == ref && it.string("type") == "folder" } == true) {
                             null
                         } else {
-                            when (ImageGenNames.normalizePath(rawPath)) {
-                                "상반신" -> "기본의상/상의"
-                                "하반신" -> "기본의상/하의"
+                            when {
+                                isClothedTop(rawPath) -> "상반신"
+                                isClothedBottom(rawPath) -> "하반신"
                                 else -> rawPath
                             }
                         }
@@ -1131,16 +1148,30 @@ class ImageGenRepository(
     private fun resolveSeed(doc: ImageGenDocument): Long =
         if (doc.seedFixed && doc.lastSeed != null) doc.lastSeed else Random.nextLong(1L, 4_294_967_295L)
 
-    private fun buildFreeJob(
+    internal fun buildFreeJob(
         target: ImageCharacter,
         style: space.sgu.next.data.style.ArtStyleConfig,
     ): NaiGenerateJob {
-        val enabledFolders = target.topLevelBlocks()
-            .filter { it.isFolder && it.enabled }
-            .map { ImageGenNames.normalize(it.name) }
-            .toSet()
+        val activeFolder = activeOutfitFolderName(target)
+        val activeFolderNorm = activeFolder?.let(ImageGenNames::normalize)
+        val undressTop = target.blocks.any { !it.isFolder && it.enabled && isUndressedTop(it.path) }
+        val undressBot = target.blocks.any { !it.isFolder && it.enabled && isUndressedBottom(it.path) }
+
         val activeBlocks = target.blocks.filter { b ->
-            !b.isFolder && b.enabled && (b.folder.isNullOrBlank() || ImageGenNames.normalize(b.folder) in enabledFolders)
+            if (b.isFolder || !b.enabled) return@filter false
+            if (b.folder.isNullOrBlank()) {
+                // Top-level block: always active unless it's a clothed top/bottom overridden by undressed
+                if (undressTop && isClothedTop(b.path)) return@filter false
+                if (undressBot && isClothedBottom(b.path)) return@filter false
+                true
+            } else {
+                // Outfit folder child: only active folder participates, and (탈의) has top priority
+                if (activeFolderNorm == null || ImageGenNames.normalize(b.folder) != activeFolderNorm) return@filter false
+                if (undressTop && undressBot) return@filter false
+                if (undressTop && isClothedTop(b.path)) return@filter false
+                if (undressBot && isClothedBottom(b.path)) return@filter false
+                true
+            }
         }
         val posBlocks = activeBlocks.filterNot { it.isNegative }.map { it.text }
         val negBlocks = activeBlocks.filter { it.isNegative }.map { it.text }
@@ -1159,7 +1190,7 @@ class ImageGenRepository(
         )
     }
 
-    private fun buildPresetJob(
+    internal fun buildPresetJob(
         doc: ImageGenDocument,
         preset: ImagePreset,
         style: space.sgu.next.data.style.ArtStyleConfig,
@@ -1171,9 +1202,25 @@ class ImageGenRepository(
             val selectedPos = mutableListOf<String>()
             val selectedNeg = mutableListOf<String>()
             if (owner != null) {
+                // (탈의) has top priority over any outfit folder
+                val undressTop = slot.blocks.any { isUndressedTop(it) }
+                val undressBot = slot.blocks.any { isUndressedBottom(it) }
+                val activeFolder = activeOutfitFolderName(owner)
+                val folderChildren = activeFolder?.let { owner.childrenOf(it) }.orEmpty()
+
                 for (path in slot.blocks) {
-                    val b = owner.findBlockByPath(path) ?: continue
-                    if (b.isFolder || b.text.isBlank()) continue
+                    val b: ImageTagBlock? = when {
+                        isClothedTop(path) -> {
+                            if (undressTop) null
+                            else folderChildren.firstOrNull { isClothedTop(it.path) } ?: owner.findBlockByPath(path)
+                        }
+                        isClothedBottom(path) -> {
+                            if (undressBot) null
+                            else folderChildren.firstOrNull { isClothedBottom(it.path) } ?: owner.findBlockByPath(path)
+                        }
+                        else -> owner.findBlockByPath(path)
+                    }
+                    if (b == null || b.isFolder || b.text.isBlank()) continue
                     if (b.isNegative) selectedNeg.add(b.text) else selectedPos.add(b.text)
                 }
             }
@@ -1192,6 +1239,11 @@ class ImageGenRepository(
             chars = charJobs,
         )
     }
+
+    private fun activeOutfitFolderName(char: ImageCharacter): String? =
+        char.topLevelBlocks().firstOrNull { it.isFolder && it.enabled }?.name
+            ?: char.topLevelBlocks().firstOrNull { it.isFolder && ImageGenNames.normalize(it.name) == "기본의상" }?.name
+            ?: char.topLevelBlocks().firstOrNull { it.isFolder }?.name
 
     /**
      * Applies a single AI edit operation to `imagegen.json`.

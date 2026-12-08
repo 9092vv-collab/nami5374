@@ -1370,22 +1370,44 @@ private fun PresetSlotCard(
             }
         }
 
-        // Tag blocks (real character blocks OR empty-slot gender format)
-        val displayBlocks: List<Pair<String, String>> = remember(linked, slot.gender, slot.blocks) {
+        // Tag blocks: top-level blocks + dynamic 상반신/하반신 bound to active outfit folder
+        // (탈의) always has top priority over clothed 상반신/하반신.
+        val undressTop = remember(slot.blocks) { slot.blocks.any(ImageGenRepository::isUndressedTop) }
+        val undressBot = remember(slot.blocks) { slot.blocks.any(ImageGenRepository::isUndressedBottom) }
+        val hasClothedTop = remember(slot.blocks) { slot.blocks.any(ImageGenRepository::isClothedTop) }
+        val hasClothedBot = remember(slot.blocks) { slot.blocks.any(ImageGenRepository::isClothedBottom) }
+        val activeOutfitName = remember(linked) {
+            linked?.topLevelBlocks()?.firstOrNull { it.isFolder && it.enabled }?.name
+                ?: linked?.topLevelBlocks()?.firstOrNull { it.isFolder && ImageGenNames.normalize(it.name) == "기본의상" }?.name
+                ?: linked?.topLevelBlocks()?.firstOrNull { it.isFolder }?.name
+        }
+
+        val displayBlocks: List<Pair<String, String>> = remember(linked, slot.gender, slot.blocks, activeOutfitName) {
             if (linked != null) {
-                linked.blocks.filterNot { it.isFolder }.map { b -> b.path to b.path }
+                val topLevel = linked.topLevelBlocks()
+                    .filterNot { it.isFolder || ImageGenRepository.isClothedTop(it.path) || ImageGenRepository.isClothedBottom(it.path) }
+                    .map { b -> b.path to b.path }
+                val outfitSuffix = activeOutfitName?.let { " ($it)" }.orEmpty()
+                val outfitSlots = if (activeOutfitName != null) {
+                    listOf("상반신" to "상반신$outfitSuffix", "하반신" to "하반신$outfitSuffix")
+                } else {
+                    emptyList()
+                }
+                topLevel + outfitSlots
             } else {
-                val baseTemplate = ImageGenNames.defaultBlocksFor(slot.gender)
-                    .filterNot { it.isFolder }
-                    .map { b ->
-                        val label = if (b.folder != null) "${b.folder}(비었음)/${b.name}" else "${b.name}(비었음)"
-                        b.path to label
-                    }
-                val baseNorms = baseTemplate.map { ImageGenNames.normalizePath(it.first) }.toSet()
+                val baseTop = ImageGenNames.defaultBlocksFor(slot.gender)
+                    .filter { !it.isFolder && it.folder.isNullOrBlank() }
+                    .map { b -> b.path to "${b.name}(비었음)" }
+                val outfitSlots = listOf("상반신" to "상반신(비었음)", "하반신" to "하반신(비었음)")
+                val known = (baseTop + outfitSlots).map { ImageGenNames.normalizePath(it.first) }.toSet()
                 val extras = slot.blocks
-                    .filterNot { ImageGenNames.normalizePath(it) in baseNorms }
+                    .filterNot {
+                        ImageGenNames.normalizePath(it) in known ||
+                            ImageGenRepository.isClothedTop(it) ||
+                            ImageGenRepository.isClothedBottom(it)
+                    }
                     .map { it to "$it(비었음)" }
-                baseTemplate + extras
+                baseTop + outfitSlots + extras
             }
         }
 
@@ -1394,7 +1416,11 @@ private fun PresetSlotCard(
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             displayBlocks.forEach { (path, label) ->
-                val isOn = ImageGenNames.normalizePath(path) in activeNorms
+                val isOn = when {
+                    path == "상반신" -> hasClothedTop && !undressTop
+                    path == "하반신" -> hasClothedBot && !undressBot
+                    else -> ImageGenNames.normalizePath(path) in activeNorms
+                }
                 SelectChip(
                     label = label,
                     selected = isOn,

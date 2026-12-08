@@ -181,23 +181,50 @@ class ImageGenRepositoryTest {
             ),
         )
 
-        // Mutual exclusion: enabling 상반신(탈의) turns off 기본의상/상의; enabling 기본의상/상의 turns off 상반신(탈의)
+        // Mutual exclusion: enabling 상반신(탈의) turns off 상반신; enabling 상반신 turns off 상반신(탈의)
         repo.togglePresetSlotBlock("c777", pid, "s01", "상반신(탈의)")
         var blocks = repo.load("c777").presets.first { it.id == pid }.chars.first { it.slotId == "s01" }.blocks
         assertTrue("상반신(탈의)" in blocks)
-        assertFalse("기본의상/상의" in blocks)
-        assertTrue("기본의상/하의" in blocks)
+        assertFalse(blocks.any(ImageGenRepository::isClothedTop))
+        assertTrue(blocks.any(ImageGenRepository::isClothedBottom))
 
         repo.togglePresetSlotBlock("c777", pid, "s01", "기본의상/상의")
         blocks = repo.load("c777").presets.first { it.id == pid }.chars.first { it.slotId == "s01" }.blocks
-        assertTrue("기본의상/상의" in blocks)
+        assertTrue("상반신" in blocks)
         assertFalse("상반신(탈의)" in blocks)
 
         // Bottom mutual exclusion
         repo.togglePresetSlotBlock("c777", pid, "s01", "하반신(탈의)")
         blocks = repo.load("c777").presets.first { it.id == pid }.chars.first { it.slotId == "s01" }.blocks
         assertTrue("하반신(탈의)" in blocks)
-        assertFalse("기본의상/하의" in blocks)
+        assertFalse(blocks.any(ImageGenRepository::isClothedBottom))
+
+        // Dynamic active outfit folder resolution + (탈의) priority in buildPresetJob
+        repo.updateBlock("c777", girl, "기본의상/상의", newText = "white blouse")
+        repo.updateBlock("c777", girl, "기본의상/하의", newText = "blue skirt")
+        repo.addBlock("c777", girl, "교복", ImageBlockType.Folder)
+        repo.addBlock("c777", girl, "상의", ImageBlockType.Prompt, "school blazer", folderName = "교복")
+        repo.addBlock("c777", girl, "하의", ImageBlockType.Prompt, "plaid skirt", folderName = "교복")
+        // Enable 교복 folder (turns off 기본의상)
+        repo.toggleBlock("c777", girl, "교복")
+        repo.toggleBlock("c777", girl, "교복")
+        // Turn 하반신 back on so both 상반신/하반신 are active on the preset
+        repo.togglePresetSlotBlock("c777", pid, "s01", "하반신")
+        val docWithSchool = repo.load("c777")
+        val style = space.sgu.next.data.style.ArtStyleConfig()
+        val jobSchool = repo.buildPresetJob(docWithSchool, docWithSchool.presets.first { it.id == pid }, style)
+        assertTrue(jobSchool.chars[0].prompt.contains("school blazer"))
+        assertTrue(jobSchool.chars[0].prompt.contains("plaid skirt"))
+        assertFalse(jobSchool.chars[0].prompt.contains("white blouse"))
+
+        // Enable 상반신(탈의) -> (탈의) has priority, school blazer must NOT appear!
+        repo.updateBlock("c777", girl, "상반신(탈의)", newText = "topless")
+        repo.togglePresetSlotBlock("c777", pid, "s01", "상반신(탈의)")
+        val docTopless = repo.load("c777")
+        val jobTopless = repo.buildPresetJob(docTopless, docTopless.presets.first { it.id == pid }, style)
+        assertTrue(jobTopless.chars[0].prompt.contains("topless"))
+        assertFalse(jobTopless.chars[0].prompt.contains("school blazer"))
+        assertTrue(jobTopless.chars[0].prompt.contains("plaid skirt"))
 
         // 5x5 position sync: setting one slot to custom makes all slots custom with distinct cells
         repo.setPresetSlotPos("c777", pid, "s01", "custom", 1, 2)
