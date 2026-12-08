@@ -153,8 +153,15 @@ class CharacterRepository(
     suspend fun setIcon(id: String, sourceImageFile: File) {
         require(sourceImageFile.isFile) { "이미지 파일을 찾을 수 없어요." }
         writeMutex.withLock {
+            val dir = characterDir(id)
             val bytes = withContext(Dispatchers.IO) { sourceImageFile.readBytes() }
-            AtomicFileStore.writeBytesAtomic(File(characterDir(id), "icon.png"), bytes)
+            val target = File(dir, "icon.png")
+            AtomicFileStore.writeBytesAtomic(target, bytes)
+            runCatching { target.setLastModified(System.currentTimeMillis()) }
+            val meta = JsonCodec.parseObjectOrNull(AtomicFileStore.readTextOrNull(File(dir, "meta.json")))
+            val folder = meta.string("folder").trim().ifEmpty { null }
+            val card = readCard(id)
+            writeMetaLocked(dir, card, folder)
         }
         bumpRevision(id)
         refresh()
@@ -302,6 +309,7 @@ class CharacterRepository(
             extractTagline(cardData.string("description"))
         }
 
+        val iconStamp = iconFile?.let { it.lastModified() * 31L + it.length() } ?: 0L
         return CharacterSummary(
             id = dir.name,
             name = name,
@@ -310,6 +318,7 @@ class CharacterRepository(
             updatedAt = updatedAt,
             tagline = tagline,
             iconFile = iconFile,
+            iconStamp = iconStamp,
         )
     }
 

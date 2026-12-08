@@ -333,7 +333,7 @@ fun CharacterImageTab(
                         val thumbShape = RoundedCornerShape(12.dp)
                         Box(
                             modifier = Modifier
-                                .size(width = 92.dp, height = 112.dp)
+                                .size(width = 132.dp, height = 193.dp)
                                 .clip(thumbShape)
                                 .background(NamiColors.SurfaceMuted)
                                 .border(1.dp, NamiColors.Line, thumbShape)
@@ -345,6 +345,7 @@ fun CharacterImageTab(
                                     bitmap = previewBmp,
                                     contentDescription = "생성된 이미지 미리보기",
                                     contentScale = ContentScale.Crop,
+                                    alignment = Alignment.TopCenter,
                                     modifier = Modifier.fillMaxSize(),
                                 )
                             } else {

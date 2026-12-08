@@ -11,6 +11,7 @@ data class CharacterSummary(
     val updatedAt: Long,
     val tagline: String,
     val iconFile: File?,
+    val iconStamp: Long = 0L,
 )
 
 data class CharacterLibraryState(

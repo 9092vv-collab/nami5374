@@ -223,8 +223,10 @@ fun LocalThumbnail(
     modifier: Modifier = Modifier,
     maxPx: Int = 512,
     fallbackIcon: ImageVector = Icons.Outlined.Person,
+    alignment: Alignment = Alignment.TopCenter,
+    stamp: Long = 0L,
 ) {
-    val cacheKey = file?.let { "${it.path}:${it.lastModified()}:${it.length()}" }
+    val cacheKey = file?.let { "${it.path}:${it.lastModified()}:${it.length()}:$stamp" }
     val bitmap by produceState<ImageBitmap?>(initialValue = null, key1 = cacheKey) {
         value = if (file == null) null else cache.load(file, maxPx)
     }
@@ -234,6 +236,7 @@ fun LocalThumbnail(
             bitmap = img,
             contentDescription = null,
             contentScale = ContentScale.Crop,
+            alignment = alignment,
             modifier = modifier,
         )
     } else {

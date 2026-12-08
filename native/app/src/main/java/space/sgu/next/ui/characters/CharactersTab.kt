@@ -356,7 +356,7 @@ private fun FolderGridTile(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .aspectRatio(1f)
+                .aspectRatio(832f / 1216f)
                 .clip(shape)
                 .background(NamiColors.SurfaceMuted)
                 .border(1.dp, NamiColors.Line, shape),
@@ -404,9 +404,11 @@ private fun CharacterGridTile(
         LocalThumbnail(
             file = character.iconFile,
             cache = thumbnailCache,
+            stamp = character.iconStamp,
+            alignment = Alignment.TopCenter,
             modifier = Modifier
                 .fillMaxWidth()
-                .aspectRatio(1f)
+                .aspectRatio(832f / 1216f)
                 .clip(shape)
                 .border(1.dp, NamiColors.Line, shape),
         )

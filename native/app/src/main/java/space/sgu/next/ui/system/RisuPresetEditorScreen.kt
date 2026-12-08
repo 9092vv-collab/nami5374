@@ -689,8 +689,18 @@ private fun RisuToggleInspectorView(
         else toggleValues + (toggle.key to selectedFilter!!)
     }
 
-    val grouped = remember(matches) {
-        matches.groupBy { it.blockName }
+    // Sort active ("지금 포함") matches and groups to the very top so selecting a toggle option
+    // immediately surfaces the matching blocks first.
+    val grouped = remember(matches, evalValues) {
+        val evaluated = matches.map { m -> m to RisuToggleParser.evaluateCondition(m.condition, evalValues) }
+        evaluated
+            .groupBy { it.first.blockName }
+            .entries
+            .map { (name, list) ->
+                val sortedList = list.sortedByDescending { it.second }
+                name to sortedList
+            }
+            .sortedByDescending { (_, list) -> list.any { it.second } }
     }
 
     Scaffold(
@@ -768,8 +778,7 @@ private fun RisuToggleInspectorView(
                             modifier = Modifier.padding(top = 4.dp, start = 4.dp),
                         )
                     }
-                    items(blockMatches, key = { "${it.blockIndex}_${it.fieldKey}_${it.startIndex}_${it.endIndex}" }) { match ->
-                        val active = RisuToggleParser.evaluateCondition(match.condition, evalValues)
+                    items(blockMatches, key = { (m, _) -> "${m.blockIndex}_${m.fieldKey}_${m.startIndex}_${m.endIndex}" }) { (match, active) ->
                         val cardShape = RoundedCornerShape(16.dp)
                         Column(
                             modifier = Modifier

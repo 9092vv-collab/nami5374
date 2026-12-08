@@ -11,14 +11,19 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.outlined.Add
@@ -341,6 +346,7 @@ fun CharacterEditorScreen(
                     EditorTab.Character -> CharacterBasicContent(
                         characterId = characterId,
                         iconFile = summary?.iconFile,
+                        iconStamp = (summary?.iconStamp ?: 0L) + rev.toLong(),
                         thumbnailCache = thumbnailCache,
                         data = cardData,
                         onPickIcon = { showIconPicker = true },
@@ -427,17 +433,26 @@ fun CharacterEditorScreen(
                         color = NamiColors.Sub,
                     )
                 } else {
-                    val rows = remember(galleryFiles) { galleryFiles.chunked(3) }
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    val rows = remember(galleryFiles) { galleryFiles.chunked(2) }
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 460.dp)
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
                         rows.forEach { row ->
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
                                 row.forEach { (fileName, file) ->
                                     val bmp = space.sgu.next.ui.image.rememberDiskImageBitmap(file)
-                                    val shape = RoundedCornerShape(10.dp)
+                                    val shape = RoundedCornerShape(12.dp)
                                     Box(
                                         modifier = Modifier
                                             .weight(1f)
-                                            .height(92.dp)
+                                            .aspectRatio(832f / 1216f)
                                             .clip(shape)
                                             .background(NamiColors.SurfaceMuted)
                                             .border(1.dp, NamiColors.Line, shape)
@@ -452,6 +467,7 @@ fun CharacterEditorScreen(
                                                 bitmap = bmp,
                                                 contentDescription = fileName,
                                                 contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                                                alignment = Alignment.TopCenter,
                                                 modifier = Modifier.fillMaxSize(),
                                             )
                                         }
@@ -461,18 +477,21 @@ fun CharacterEditorScreen(
                                             },
                                             modifier = Modifier
                                                 .align(Alignment.TopEnd)
-                                                .size(26.dp),
+                                                .padding(6.dp)
+                                                .size(28.dp)
+                                                .clip(CircleShape)
+                                                .background(Color.Black.copy(alpha = 0.45f)),
                                         ) {
                                             Icon(
                                                 Icons.Outlined.Delete,
                                                 contentDescription = "목록에서 제거",
                                                 tint = Color.White,
-                                                modifier = Modifier.size(14.dp),
+                                                modifier = Modifier.size(15.dp),
                                             )
                                         }
                                     }
                                 }
-                                repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
+                                repeat(2 - row.size) { Spacer(Modifier.weight(1f)) }
                             }
                         }
                     }
@@ -527,6 +546,7 @@ private fun EditorPillTabs(
 private fun CharacterBasicContent(
     characterId: String,
     iconFile: java.io.File?,
+    iconStamp: Long,
     thumbnailCache: ThumbnailCache,
     data: JsonObject,
     onPickIcon: () -> Unit,
@@ -573,8 +593,10 @@ private fun CharacterBasicContent(
                     LocalThumbnail(
                         file = iconFile,
                         cache = thumbnailCache,
+                        stamp = iconStamp,
+                        alignment = Alignment.TopCenter,
                         modifier = Modifier
-                            .size(72.dp)
+                            .size(width = 96.dp, height = 140.dp)
                             .clip(RoundedCornerShape(14.dp))
                             .border(1.dp, NamiColors.Line, RoundedCornerShape(14.dp)),
                     )
