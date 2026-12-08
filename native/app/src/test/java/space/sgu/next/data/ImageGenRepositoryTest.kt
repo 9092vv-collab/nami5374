@@ -244,9 +244,10 @@ class ImageGenRepositoryTest {
         val g2 = repo.addCharacter("c888", "둘", ImageGender.Girl)
         val char1 = repo.load("c888").characters.first { it.id == g1 }
         val paths = char1.blocks.map { it.path }
-        assertTrue("가슴" in paths)
-        assertTrue("기본의상/상반신" in paths)
-        assertTrue("기본의상/하반신" in paths)
+        assertTrue("기본의상/상의" in paths)
+        assertTrue("기본의상/하의" in paths)
+        assertFalse("상반신" in paths)
+        assertFalse("하반신" in paths)
 
         // Single-active-folder rule: adding & enabling a second folder disables 기본의상
         repo.addBlock("c888", g1, "교복", ImageBlockType.Folder)
@@ -257,11 +258,13 @@ class ImageGenRepositoryTest {
         assertTrue(afterFolder.findBlockByPath("교복")!!.enabled)
         assertFalse(afterFolder.findBlockByPath("기본의상")!!.enabled)
 
-        // Clothed <-> Undressed mutual exclusion in toggleBlock
+        // Clothed <-> Undressed mutual exclusion in toggleBlock:
+        // 상반신(탈의) turns off ONLY 기본의상/상의 (keeps 기본의상/하의 ON!)
         repo.toggleBlock("c888", g1, "상반신(탈의)")
         val afterUndress = repo.load("c888").characters.first { it.id == g1 }
         assertTrue(afterUndress.findBlockByPath("상반신(탈의)")!!.enabled)
-        assertFalse(afterUndress.findBlockByPath("기본의상/상반신")!!.enabled)
+        assertFalse(afterUndress.findBlockByPath("기본의상/상의")!!.enabled)
+        assertTrue(afterUndress.findBlockByPath("기본의상/하의")!!.enabled)
 
         // Template isolation: applyTemplate loads that template's own characters cleanly (does NOT leak edits from another template)
         val tplA = space.sgu.next.data.image.SavedImageTemplate(

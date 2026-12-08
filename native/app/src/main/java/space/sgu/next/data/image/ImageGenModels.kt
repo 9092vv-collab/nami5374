@@ -183,12 +183,8 @@ data class ImageGenProgress(
 object ImageGenNames {
     private val BASE_TOP_NAMES = setOf(
         "헤어스타일", "얼굴", "가슴크기", "상반신(탈의)", "하반신(탈의)",
-        "가슴", "보지", "기타", "배제태그", "삽입전", "삽입후",
+        "보지", "기타", "배제태그", "삽입전", "삽입후",
     )
-
-    /** Optional provider supplied by CharBlockDefaultsRepository for user-customized gender defaults. */
-    @Volatile
-    var customDefaultsProvider: ((ImageGender) -> List<ImageTagBlock>?)? = null
 
     /** Whitespace-insensitive comparison key. */
     fun normalize(name: String): String = name.filterNot { it.isWhitespace() }.lowercase()
@@ -203,7 +199,7 @@ object ImageGenNames {
         if (block.isFolder) return n == "기본의상"
         val parent = block.folder
         if (!parent.isNullOrBlank()) {
-            return normalize(parent) == "기본의상" && (n == "상반신" || n == "하반신" || n == "상의" || n == "하의")
+            return normalize(parent) == "기본의상" && (n == "상의" || n == "하의" || n == "상반신" || n == "하반신")
         }
         return n.startsWith("성별") || n in BASE_TOP_NAMES
     }
@@ -224,8 +220,7 @@ object ImageGenNames {
         }
     }
 
-    /** Built-in factory default tag blocks for [gender]. */
-    fun factoryDefaultBlocksFor(gender: ImageGender): List<ImageTagBlock> = when (gender) {
+    fun defaultBlocksFor(gender: ImageGender): List<ImageTagBlock> = when (gender) {
         ImageGender.Girl -> listOf(
             ImageTagBlock(name = "성별:여", text = "1girl"),
             ImageTagBlock(name = "헤어스타일"),
@@ -233,27 +228,21 @@ object ImageGenNames {
             ImageTagBlock(name = "가슴크기"),
             ImageTagBlock(name = "상반신(탈의)", enabled = false),
             ImageTagBlock(name = "하반신(탈의)", enabled = false),
-            ImageTagBlock(name = "가슴", enabled = false),
             ImageTagBlock(name = "보지", enabled = false),
             ImageTagBlock(name = "기타"),
             ImageTagBlock(name = "배제 태그", type = ImageBlockType.Negative),
             ImageTagBlock(name = "기본의상", type = ImageBlockType.Folder, enabled = true),
-            ImageTagBlock(name = "상반신", folder = "기본의상", enabled = true),
-            ImageTagBlock(name = "하반신", folder = "기본의상", enabled = true),
+            ImageTagBlock(name = "상의", folder = "기본의상", enabled = true),
+            ImageTagBlock(name = "하의", folder = "기본의상", enabled = true),
         )
         ImageGender.Boy -> listOf(
             ImageTagBlock(name = "성별:남", text = "1boy"),
             ImageTagBlock(name = "기타"),
             ImageTagBlock(name = "배제 태그", type = ImageBlockType.Negative),
             ImageTagBlock(name = "기본의상", type = ImageBlockType.Folder, enabled = true),
-            ImageTagBlock(name = "상반신", folder = "기본의상", enabled = true),
-            ImageTagBlock(name = "하반신", folder = "기본의상", enabled = true),
+            ImageTagBlock(name = "상의", folder = "기본의상", enabled = true),
+            ImageTagBlock(name = "하의", folder = "기본의상", enabled = true),
         )
-    }
-
-    fun defaultBlocksFor(gender: ImageGender): List<ImageTagBlock> {
-        val custom = customDefaultsProvider?.invoke(gender)
-        return if (!custom.isNullOrEmpty()) custom.map { it.copy() } else factoryDefaultBlocksFor(gender)
     }
 
     fun newCharacter(

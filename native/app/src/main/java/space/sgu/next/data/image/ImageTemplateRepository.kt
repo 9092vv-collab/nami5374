@@ -137,55 +137,6 @@ class ImageTemplateRepository(
         }
     }
 
-    /**
-     * Updates the blocks of all template characters matching [gender] inside [templateId],
-     * marking the template as user-edited so built-in refresh will not overwrite it.
-     */
-    suspend fun updateTemplateGenderBlocks(
-        templateId: String,
-        gender: ImageGender,
-        blocks: List<ImageTagBlock>,
-    ) {
-        val serializedBlocks = CharBlockDefaultsRepository.serializeBlocks(blocks)
-        mutateStored { items ->
-            items.map { item ->
-                if (item.string("id") != templateId) return@map item
-                val data = item.obj("data") ?: JsonObject(emptyMap())
-                val chars = data.objList("characters")
-                val updatedChars = if (chars.isEmpty()) {
-                    listOf(
-                        buildJsonObject {
-                            put("id", if (gender == ImageGender.Boy) "c_boy" else "c_girl")
-                            put("name", if (gender == ImageGender.Boy) "남자" else "캐릭터 1")
-                            put("gender", gender.wireValue)
-                            put("blocks", serializedBlocks)
-                        },
-                    )
-                } else {
-                    chars.map { c ->
-                        val cGender = detectTemplateCharGender(c)
-                        if (cGender != gender) c
-                        else JsonObject(c + mapOf("gender" to JsonPrimitive(gender.wireValue), "blocks" to serializedBlocks))
-                    }
-                }
-                val nextData = JsonObject(data + ("characters" to JsonArray(updatedChars)))
-                JsonObject(item + mapOf("edited" to JsonPrimitive(true), "data" to nextData))
-            }
-        }
-    }
-
-    private fun detectTemplateCharGender(c: JsonObject): ImageGender {
-        c.string("gender").takeIf(String::isNotBlank)?.let { return ImageGender.fromWire(it) }
-        val blocks = c.objList("blocks")
-        for (b in blocks) {
-            val n = ImageGenNames.normalize(b.string("name"))
-            if (n.startsWith("성별") && ("남" in n || b.string("text").contains("boy", ignoreCase = true))) {
-                return ImageGender.Boy
-            }
-        }
-        return ImageGender.Girl
-    }
-
     private suspend fun mutateStored(transform: (List<JsonObject>) -> List<JsonObject>) {
         val updated = mutex.withLock {
             withContext(Dispatchers.IO) {

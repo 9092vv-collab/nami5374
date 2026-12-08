@@ -12,7 +12,6 @@ import space.sgu.next.data.background.BackgroundWorkRepository
 import space.sgu.next.data.backup.BackupRepository
 import space.sgu.next.data.character.CharacterRepository
 import space.sgu.next.data.drive.GoogleDriveService
-import space.sgu.next.data.image.CharBlockDefaultsRepository
 import space.sgu.next.data.image.ImageGenRepository
 import space.sgu.next.data.image.ImageTemplateRepository
 import space.sgu.next.data.image.NovelAiImageClient
@@ -62,9 +61,6 @@ class AppContainer(
         scope = appScope,
     )
     val novelAiImageClient: NovelAiImageClient = NovelAiImageClient(apiRepository, secretVault)
-    val charBlockDefaultsRepository: CharBlockDefaultsRepository = CharBlockDefaultsRepository(
-        file = File(File(filesDir, "settings"), "char-block-defaults.json"),
-    )
     val savedImageCharacterRepository: SavedImageCharacterRepository = SavedImageCharacterRepository(
         file = File(File(filesDir, "settings"), "saved-image-characters.json"),
     )
@@ -118,7 +114,6 @@ class AppContainer(
         appScope.launch { referenceRepository.refresh() }
         appScope.launch { settingsRepository.load() }
         appScope.launch { artStyleRepository.refresh() }
-        appScope.launch { charBlockDefaultsRepository.refresh() }
         appScope.launch { savedImageCharacterRepository.refresh() }
         appScope.launch { imageTemplateRepository.refresh() }
         appScope.launch { requestLogRepository.refresh() }

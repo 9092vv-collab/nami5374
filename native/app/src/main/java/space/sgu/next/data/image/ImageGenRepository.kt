@@ -199,10 +199,13 @@ class ImageGenRepository(
                             nextEnabled = ImageGenNames.normalize(b.name) == clickedFolderNorm
                         }
 
-                        // 2. Clothed <-> Undressed mutual exclusion
+                        // 2. Clothed <-> Undressed mutual exclusion (per body part: 상의 <-> 상반신(탈의), 하의 <-> 하반신(탈의))
                         val clickedIsBasicOutfitFolder = clicked.isFolder && ImageGenNames.normalize(clicked.name) == "기본의상"
-                        if (clickedIsBasicOutfitFolder && (isUndressedTop(b.path) || isUndressedBottom(b.path))) {
-                            nextEnabled = false
+                        if (clickedIsBasicOutfitFolder) {
+                            val topActive = c.blocks.any { !it.isFolder && it.folder != null && ImageGenNames.normalize(it.folder) == "기본의상" && isClothedTop(it.path) && it.enabled }
+                            val botActive = c.blocks.any { !it.isFolder && it.folder != null && ImageGenNames.normalize(it.folder) == "기본의상" && isClothedBottom(it.path) && it.enabled }
+                            if (topActive && isUndressedTop(b.path)) nextEnabled = false
+                            if (botActive && isUndressedBottom(b.path)) nextEnabled = false
                         }
                         if (isClothedTop(clicked.path) && isUndressedTop(b.path)) {
                             nextEnabled = false
@@ -863,7 +866,26 @@ class ImageGenRepository(
                 val newId = CardFields.shortId("c", takenCharIds).also { takenCharIds.add(it) }
                 if (tcid.isNotBlank()) newCharIdByTplId[tcid] = newId
 
-                val finalBlocks = if (parsedBlocks.isNotEmpty()) parsedBlocks else ImageGenNames.defaultBlocksFor(gender)
+                val hasBasicOutfitFolder = parsedBlocks.any { it.isFolder && ImageGenNames.normalize(it.name) == "기본의상" }
+                val cleanedBlocks = if (hasBasicOutfitFolder) {
+                    val topLegacyText = parsedBlocks.firstOrNull { !it.isFolder && it.folder.isNullOrBlank() && ImageGenNames.normalize(it.name) == "상반신" }?.text.orEmpty()
+                    val botLegacyText = parsedBlocks.firstOrNull { !it.isFolder && it.folder.isNullOrBlank() && ImageGenNames.normalize(it.name) == "하반신" }?.text.orEmpty()
+                    parsedBlocks
+                        .filterNot { !it.isFolder && it.folder.isNullOrBlank() && (ImageGenNames.normalize(it.name) == "상반신" || ImageGenNames.normalize(it.name) == "하반신") }
+                        .map { b ->
+                            when {
+                                b.folder != null && ImageGenNames.normalize(b.folder) == "기본의상" && ImageGenNames.normalize(b.name) == "상의" && b.text.isBlank() && topLegacyText.isNotBlank() ->
+                                    b.copy(text = topLegacyText)
+                                b.folder != null && ImageGenNames.normalize(b.folder) == "기본의상" && ImageGenNames.normalize(b.name) == "하의" && b.text.isBlank() && botLegacyText.isNotBlank() ->
+                                    b.copy(text = botLegacyText)
+                                else -> b
+                            }
+                        }
+                } else {
+                    parsedBlocks
+                }
+
+                val finalBlocks = if (cleanedBlocks.isNotEmpty()) cleanedBlocks else ImageGenNames.defaultBlocksFor(gender)
                 ImageCharacter(
                     id = newId,
                     name = tc.string("name").ifBlank { if (gender == ImageGender.Girl) "캐릭터 ${idx + 1}" else "남자" },
@@ -890,11 +912,15 @@ class ImageGenRepository(
                     val assignedId = newCharIdByTplId[tcid]
                     val rawRefs = so.stringList("blocks").ifEmpty { so.stringList("blockIds") }
                     val resolvedBlocks = rawRefs.mapNotNull { ref ->
-                        val path = blockPathById[ref] ?: ref
+                        val rawPath = blockPathById[ref] ?: ref
                         if (tplCharById[tcid]?.objList("blocks")?.any { it.string("id") == ref && it.string("type") == "folder" } == true) {
                             null
                         } else {
-                            path
+                            when (ImageGenNames.normalizePath(rawPath)) {
+                                "상반신" -> "기본의상/상의"
+                                "하반신" -> "기본의상/하의"
+                                else -> rawPath
+                            }
                         }
                     }.distinct()
                     ImagePresetSlot(
@@ -943,7 +969,7 @@ class ImageGenRepository(
                         c.outfit?.let { put("outfit", it) }
                         if (c.freePrompt.isNotBlank()) put("freePrompt", c.freePrompt)
                         if (c.freeNegative.isNotBlank()) put("freeNegative", c.freeNegative)
-                        put("blocks", CharBlockDefaultsRepository.serializeBlocks(c.blocks))
+                        put("blocks", serializeBlocks(c.blocks))
                     }
                 },
             ),
@@ -1923,6 +1949,18 @@ class ImageGenRepository(
             val leaf = ImageGenNames.normalize(path.substringAfterLast("/"))
             return leaf == "상반신(탈의)" || ("상반신" in leaf && "탈의" in leaf)
         }
+
+        fun serializeBlocks(blocks: List<ImageTagBlock>): JsonArray = JsonArray(
+            blocks.map { b ->
+                buildJsonObject {
+                    put("name", b.name)
+                    put("type", b.type.wireValue)
+                    if (!b.isFolder && b.text.isNotBlank()) put("text", b.text)
+                    b.folder?.takeIf(String::isNotBlank)?.let { put("folder", it) }
+                    put("enabled", b.enabled)
+                }
+            },
+        )
 
         internal fun isClothedTop(path: String): Boolean {
             if (isUndressedTop(path)) return false

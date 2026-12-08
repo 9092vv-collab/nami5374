@@ -89,7 +89,7 @@ class SavedImageCharacterRepository(
                             put("id", item.id)
                             put("name", item.name)
                             put("gender", item.gender.wireValue)
-                            put("blocks", CharBlockDefaultsRepository.serializeBlocks(item.blocks))
+                            put("blocks", ImageGenRepository.serializeBlocks(item.blocks))
                             if (item.freePrompt.isNotBlank()) put("freePrompt", item.freePrompt)
                             if (item.freeNegative.isNotBlank()) put("freeNegative", item.freeNegative)
                             put("savedAt", item.savedAt)

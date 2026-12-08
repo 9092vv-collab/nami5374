@@ -72,7 +72,6 @@ private sealed interface AppRoute {
     data object BuiltinPrompts : AppRoute
     data object RisuPresetEditor : AppRoute
     data object ArtStyle : AppRoute
-    data object CharBlockDefaults : AppRoute
     data object References : AppRoute
     data object RequestLogs : AppRoute
     data object BackgroundWork : AppRoute
@@ -160,14 +159,6 @@ fun MainShell(container: AppContainer) {
                 artStyleRepository = container.artStyleRepository,
                 apiRepository = container.apiRepository,
                 onOpenProviders = { push(AppRoute.Providers) },
-                onBack = ::pop,
-            )
-            return
-        }
-        is AppRoute.CharBlockDefaults -> {
-            space.sgu.next.ui.system.CharBlockDefaultsScreen(
-                defaultsRepository = container.charBlockDefaultsRepository,
-                templateRepository = container.imageTemplateRepository,
                 onBack = ::pop,
             )
             return
@@ -270,7 +261,6 @@ fun MainShell(container: AppContainer) {
                 onOpenBuiltinPrompts = { push(AppRoute.BuiltinPrompts) },
                 onOpenRisuPresetEditor = { push(AppRoute.RisuPresetEditor) },
                 onOpenArtStyle = { push(AppRoute.ArtStyle) },
-                onOpenCharBlockDefaults = { push(AppRoute.CharBlockDefaults) },
                 onOpenReferences = { push(AppRoute.References) },
             )
             MainTab.Settings -> SettingsTab(
