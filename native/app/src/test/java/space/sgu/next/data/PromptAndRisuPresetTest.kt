@@ -189,4 +189,51 @@ class PromptAndRisuPresetTest {
         assertEquals("nsfw=NSFW 켜기", decoded.string("customPromptTemplateToggle"))
         assertEquals(1, RisuPresetCodec.items(decoded).size)
     }
+
+    @Test
+    fun risuToggleParserDetectsEvaluatesAndReplacesIfPureBlocks() {
+        val sampleText = """
+            {{#if_pure {{? {{getglobalvar::toggle_초점}}=3}}}}
+            Focus: Auto
+            {{/if_pure}}
+            {{#if_pure {{getglobalvar::toggle_시간진행}}}}
+            ## Autonomous Time Progression
+            {{/if_pure}}
+        """.trimIndent()
+        val preset = JsonObject(
+            mapOf(
+                "name" to JsonPrimitive("테스트"),
+                "customPromptTemplateToggle" to JsonPrimitive("초점=🎯 초점=select=User,Char,커스텀,알아서\n시간진행=시간진행"),
+                "promptTemplate" to JsonArray(
+                    listOf(
+                        JsonObject(
+                            mapOf(
+                                "type" to JsonPrimitive("plain"),
+                                "name" to JsonPrimitive("Session Config"),
+                                "text" to JsonPrimitive(sampleText),
+                            ),
+                        ),
+                    ),
+                ),
+            ),
+        )
+
+        val toggles = space.sgu.next.data.preset.RisuToggleParser.parseToggles(preset)
+        assertEquals(2, toggles.size)
+        assertEquals(listOf("User", "Char", "커스텀", "알아서"), toggles[0].options)
+
+        val allMatches = space.sgu.next.data.preset.RisuToggleParser.scanAllMatches(preset)
+        assertEquals(2, allMatches.size)
+
+        val focusMatch = space.sgu.next.data.preset.RisuToggleParser.matchesForToggle(allMatches, "초점").single()
+        assertFalse(space.sgu.next.data.preset.RisuToggleParser.evaluateCondition(focusMatch.condition, mapOf("초점" to 0)))
+        assertTrue(space.sgu.next.data.preset.RisuToggleParser.evaluateCondition(focusMatch.condition, mapOf("초점" to 3)))
+
+        val timeMatch = space.sgu.next.data.preset.RisuToggleParser.matchesForToggle(allMatches, "시간진행").single()
+        assertFalse(space.sgu.next.data.preset.RisuToggleParser.evaluateCondition(timeMatch.condition, mapOf("시간진행" to 0)))
+        assertTrue(space.sgu.next.data.preset.RisuToggleParser.evaluateCondition(timeMatch.condition, mapOf("시간진행" to 1)))
+
+        val edited = space.sgu.next.data.preset.RisuToggleParser.replaceMatch(preset, timeMatch, "")
+        assertEquals(1, space.sgu.next.data.preset.RisuToggleParser.scanAllMatches(edited).size)
+    }
 }

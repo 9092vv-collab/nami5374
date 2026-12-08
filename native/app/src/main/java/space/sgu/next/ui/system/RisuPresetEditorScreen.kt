@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -13,20 +14,25 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.EditNote
 import androidx.compose.material.icons.outlined.FileOpen
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.KeyboardArrowUp
 import androidx.compose.material.icons.outlined.Save
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -43,6 +49,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -51,6 +58,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -63,6 +71,9 @@ import space.sgu.next.core.platform.PlatformBridge
 import space.sgu.next.core.storage.AtomicFileStore
 import space.sgu.next.core.storage.string
 import space.sgu.next.data.preset.RisuPresetCodec
+import space.sgu.next.data.preset.RisuToggleDef
+import space.sgu.next.data.preset.RisuToggleMatch
+import space.sgu.next.data.preset.RisuToggleParser
 import space.sgu.next.ui.components.EmptyPlaceholder
 import space.sgu.next.ui.components.GroupedCardRow
 import space.sgu.next.ui.components.NamiTopBar
@@ -94,7 +105,43 @@ fun RisuPresetEditorScreen(
     var retypeTargetIndex by remember { mutableStateOf<Int?>(null) }
     var deleteTargetIndex by remember { mutableStateOf<Int?>(null) }
 
+    // Toggle preview values & magnifier inspector state
+    val toggleValues = remember { mutableStateMapOf<String, Int>() }
+    var inspectingToggleKey by remember { mutableStateOf<String?>(null) }
+
     val curPreset = preset
+
+    val parsedToggles = remember(curPreset) {
+        if (curPreset != null) RisuToggleParser.parseToggles(curPreset) else emptyList()
+    }
+    val allToggleMatches = remember(curPreset) {
+        if (curPreset != null) RisuToggleParser.scanAllMatches(curPreset) else emptyList()
+    }
+
+    // Full-screen toggle inspector (Image 1)
+    inspectingToggleKey?.let { tKey ->
+        val p = curPreset
+        val def = parsedToggles.firstOrNull { it.key == tKey }
+        if (p != null && def != null) {
+            RisuToggleInspectorView(
+                toggle = def,
+                matches = RisuToggleParser.matchesForToggle(allToggleMatches, tKey),
+                toggleValues = toggleValues.toMap(),
+                onEditMatch = { match, newRaw ->
+                    preset = RisuToggleParser.replaceMatch(p, match, newRaw)
+                    dirty = true
+                },
+                onDeleteMatch = { match ->
+                    preset = RisuToggleParser.replaceMatch(p, match, "")
+                    dirty = true
+                },
+                onBack = { inspectingToggleKey = null },
+            )
+            return
+        } else {
+            inspectingToggleKey = null
+        }
+    }
 
     // Full-screen text editor for template block text / innerFormat
     editingTextIndex?.let { idx ->
@@ -274,6 +321,88 @@ fun RisuPresetEditorScreen(
                     subtitle = if (toggleText.isBlank()) "비어 있음" else "${toggleText.lines().count { it.isNotBlank() }}줄 (${toggleText.length}자)",
                     onClick = { editingLegacyField = "customPromptTemplateToggle" },
                 )
+            }
+
+            if (parsedToggles.isNotEmpty()) {
+                item(key = "sec_parsed_toggles") {
+                    SectionHeader("토글 목록 (${parsedToggles.size}개) · 돋보기로 적용 위치 보기")
+                }
+                items(parsedToggles, key = { "toggle_${it.key}" }) { tDef ->
+                    val hitCount = RisuToggleParser.matchesForToggle(allToggleMatches, tDef.key).size
+                    val selectedVal = toggleValues[tDef.key] ?: 0
+                    val shape = RoundedCornerShape(16.dp)
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 4.dp)
+                            .clip(shape)
+                            .background(NamiColors.Card)
+                            .border(1.dp, NamiColors.Line, shape)
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = tDef.label,
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                color = NamiColors.Ink,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                            val pillShape = RoundedCornerShape(50)
+                            Row(
+                                modifier = Modifier
+                                    .clip(pillShape)
+                                    .background(NamiColors.Pill)
+                                    .clickable { inspectingToggleKey = tDef.key }
+                                    .padding(horizontal = 10.dp, vertical = 5.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Search,
+                                    contentDescription = "토글 위치 보기",
+                                    tint = NamiColors.Sub,
+                                    modifier = Modifier.size(14.dp),
+                                )
+                                Text(
+                                    text = "${hitCount}곳",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = NamiColors.Ink,
+                                )
+                            }
+                        }
+
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            tDef.options.forEachIndexed { idx, optLabel ->
+                                val isSel = selectedVal == idx
+                                val chipShape = RoundedCornerShape(50)
+                                Box(
+                                    modifier = Modifier
+                                        .clip(chipShape)
+                                        .background(if (isSel) NamiColors.Pill else Color.Transparent)
+                                        .clickable { toggleValues[tDef.key] = idx }
+                                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                                ) {
+                                    Text(
+                                        text = optLabel,
+                                        style = MaterialTheme.typography.labelLarge.copy(
+                                            fontWeight = if (isSel) FontWeight.SemiBold else FontWeight.Normal,
+                                        ),
+                                        color = if (isSel) NamiColors.Ink else NamiColors.Sub,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
             }
 
             if (items.isEmpty()) {
@@ -527,6 +656,238 @@ fun RisuPresetEditorScreen(
             },
             dismissButton = {
                 TextButton(onClick = { deleteTargetIndex = null }) { Text("취소", color = NamiColors.Sub) }
+            },
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+private fun RisuToggleInspectorView(
+    toggle: RisuToggleDef,
+    matches: List<RisuToggleMatch>,
+    toggleValues: Map<String, Int>,
+    onEditMatch: (RisuToggleMatch, String) -> Unit,
+    onDeleteMatch: (RisuToggleMatch) -> Unit,
+    onBack: () -> Unit,
+) {
+    // null = 전체, Int = specific option index (0, 1, 2, ...)
+    var selectedFilter by remember(toggle.key) { mutableStateOf<Int?>(null) }
+    var editingMatch by remember { mutableStateOf<RisuToggleMatch?>(null) }
+    var deletingMatch by remember { mutableStateOf<RisuToggleMatch?>(null) }
+
+    BackHandler {
+        when {
+            editingMatch != null -> editingMatch = null
+            deletingMatch != null -> deletingMatch = null
+            else -> onBack()
+        }
+    }
+
+    val evalValues = remember(toggleValues, toggle.key, selectedFilter) {
+        if (selectedFilter == null) toggleValues
+        else toggleValues + (toggle.key to selectedFilter!!)
+    }
+
+    val grouped = remember(matches) {
+        matches.groupBy { it.blockName }
+    }
+
+    Scaffold(
+        containerColor = NamiColors.Bg,
+        topBar = {
+            NamiTopBar(
+                title = toggle.label,
+                subtitle = "toggle_${toggle.key} · ${matches.size}곳",
+                onBack = onBack,
+            )
+        },
+    ) { pad ->
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(top = pad.calculateTopPadding()),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            // Option filter chips: 전체 | 0 · OFF | 1 · ON (or 0 · User | 1 · Char ...)
+            item(key = "filter_chips") {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    val allSelected = selectedFilter == null
+                    val pillShape = RoundedCornerShape(50)
+                    Box(
+                        modifier = Modifier
+                            .clip(pillShape)
+                            .background(if (allSelected) NamiColors.Ink else NamiColors.Pill)
+                            .clickable { selectedFilter = null }
+                            .padding(horizontal = 14.dp, vertical = 7.dp),
+                    ) {
+                        Text(
+                            text = "전체",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = if (allSelected) NamiColors.Card else NamiColors.Ink,
+                        )
+                    }
+                    toggle.options.forEachIndexed { idx, opt ->
+                        val isSel = selectedFilter == idx
+                        Box(
+                            modifier = Modifier
+                                .clip(pillShape)
+                                .background(if (isSel) NamiColors.Ink else NamiColors.Pill)
+                                .clickable { selectedFilter = idx }
+                                .padding(horizontal = 14.dp, vertical = 7.dp),
+                        ) {
+                            Text(
+                                text = "$idx · $opt",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = if (isSel) NamiColors.Card else NamiColors.Ink,
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (matches.isEmpty()) {
+                item(key = "no_matches") {
+                    EmptyPlaceholder(
+                        icon = Icons.Outlined.Search,
+                        title = "이 토글을 사용하는 {{#if_pure}} 블록이 없어요",
+                        description = "프롬프트 본문에 {{#if_pure {{? {{getglobalvar::toggle_${toggle.key}}}=1}}}} 형태로 작성하면 여기에 자동으로 표시됩니다.",
+                    )
+                }
+            } else {
+                grouped.forEach { (blockName, blockMatches) ->
+                    item(key = "hdr_$blockName") {
+                        Text(
+                            text = blockName,
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = NamiColors.Sub,
+                            modifier = Modifier.padding(top = 4.dp, start = 4.dp),
+                        )
+                    }
+                    items(blockMatches, key = { "${it.blockIndex}_${it.fieldKey}_${it.startIndex}_${it.endIndex}" }) { match ->
+                        val active = RisuToggleParser.evaluateCondition(match.condition, evalValues)
+                        val cardShape = RoundedCornerShape(16.dp)
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(cardShape)
+                                .background(NamiColors.Card)
+                                .border(1.dp, if (active) NamiColors.Accent.copy(alpha = 0.45f) else NamiColors.Line, cardShape)
+                                .padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(50))
+                                        .background(if (active) NamiColors.Accent.copy(alpha = 0.14f) else NamiColors.Pill)
+                                        .padding(horizontal = 10.dp, vertical = 4.dp),
+                                ) {
+                                    Text(
+                                        text = if (active) "지금 포함" else "지금 빠짐",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                        color = if (active) NamiColors.Accent else NamiColors.Sub,
+                                    )
+                                }
+                                Spacer(Modifier.weight(1f))
+                                IconButton(
+                                    onClick = { editingMatch = match },
+                                    modifier = Modifier.size(32.dp),
+                                ) {
+                                    Icon(Icons.Outlined.Edit, contentDescription = "수정", tint = NamiColors.Sub, modifier = Modifier.size(18.dp))
+                                }
+                                IconButton(
+                                    onClick = { deletingMatch = match },
+                                    modifier = Modifier.size(32.dp),
+                                ) {
+                                    Icon(Icons.Outlined.Delete, contentDescription = "삭제", tint = NamiColors.Sub, modifier = Modifier.size(18.dp))
+                                }
+                            }
+
+                            SelectionContainer {
+                                Text(
+                                    text = match.rawText,
+                                    style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                                    color = if (active) NamiColors.Ink else NamiColors.Sub,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            item(key = "footer_hint") {
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = "칩의 숫자는 RisuAI가 토글 값으로 쓰는 번호예요(0 = 첫 번째). 선택지를 고르면 다른 토글은 미리보기에서 켜 둔 그대로 두고 계산해요. 수정·삭제는 프리셋에 바로 반영되고, 편집기에서 .risup으로 저장해야 파일에 남아요.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = NamiColors.Sub,
+                )
+                Spacer(Modifier.height(24.dp))
+            }
+        }
+    }
+
+    editingMatch?.let { match ->
+        var draft by remember(match) { mutableStateOf(match.rawText) }
+        AlertDialog(
+            onDismissRequest = { editingMatch = null },
+            containerColor = NamiColors.Card,
+            title = { Text("토글 블록 수정 · ${match.blockName}") },
+            text = {
+                OutlinedTextField(
+                    value = draft,
+                    onValueChange = { draft = it },
+                    minLines = 8,
+                    maxLines = 18,
+                    textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        unfocusedContainerColor = NamiColors.Card,
+                        focusedContainerColor = NamiColors.Card,
+                        unfocusedBorderColor = NamiColors.Line,
+                        focusedBorderColor = NamiColors.Ink,
+                    ),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val updated = draft
+                        editingMatch = null
+                        onEditMatch(match, updated)
+                    },
+                ) { Text("반영", color = NamiColors.Ink) }
+            },
+            dismissButton = {
+                TextButton(onClick = { editingMatch = null }) { Text("취소", color = NamiColors.Sub) }
+            },
+        )
+    }
+
+    deletingMatch?.let { match ->
+        AlertDialog(
+            onDismissRequest = { deletingMatch = null },
+            containerColor = NamiColors.Card,
+            title = { Text("토글 블록 삭제") },
+            text = { Text("'${match.blockName}'에서 이 {{#if_pure}} 블록을 삭제할까요?") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        deletingMatch = null
+                        onDeleteMatch(match)
+                    },
+                ) { Text("삭제", color = NamiColors.Danger) }
+            },
+            dismissButton = {
+                TextButton(onClick = { deletingMatch = null }) { Text("취소", color = NamiColors.Sub) }
             },
         )
     }
