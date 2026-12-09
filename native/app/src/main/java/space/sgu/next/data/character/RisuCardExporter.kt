@@ -235,23 +235,27 @@ object RisuCardExporter {
         val out = mutableListOf<ExportAsset>()
         val seenKeys = mutableSetOf<String>()
 
-        // 1. Selected generated preset images from Image Tab
+        // 1. Selected generated preset images from Image Tab (이미지 선별 -> RisuAI 추가 에셋)
         if (imageDoc != null && imageGenRepository != null) {
             for (preset in imageDoc.presets) {
-                val picked = preset.images.firstOrNull { it.selected } ?: preset.images.lastOrNull() ?: continue
-                val file = imageGenRepository.imageFile(characterId, picked.file)
-                if (!file.isFile) continue
-                val bytes = runCatching { file.readBytes() }.getOrNull() ?: continue
+                val selectedImgs = preset.images.filter { it.selected }
+                if (selectedImgs.isEmpty()) continue
                 val assetType = when (preset.imageType.lowercase()) {
                     "emotion" -> "emotion"
                     "icon" -> "icon"
                     else -> "x-risu-asset"
                 }
-                val assetName = preset.imageName.trim().ifBlank { preset.name.trim() }.ifBlank { preset.id }
-                val ext = detectExt(bytes, file.extension.ifBlank { "png" })
-                val key = "$assetType:${assetName.lowercase()}"
-                if (seenKeys.add(key)) {
-                    out.add(ExportAsset(type = assetType, name = assetName, ext = ext, bytes = bytes))
+                val baseName = preset.imageName.trim().ifBlank { preset.name.trim() }.ifBlank { preset.id }
+                selectedImgs.forEachIndexed { idx, picked ->
+                    val file = imageGenRepository.imageFile(characterId, picked.file)
+                    if (!file.isFile) return@forEachIndexed
+                    val bytes = runCatching { file.readBytes() }.getOrNull() ?: return@forEachIndexed
+                    val assetName = if (selectedImgs.size == 1) baseName else "${baseName}_${idx + 1}"
+                    val ext = detectExt(bytes, file.extension.ifBlank { "png" })
+                    val key = "$assetType:${assetName.lowercase()}"
+                    if (seenKeys.add(key)) {
+                        out.add(ExportAsset(type = assetType, name = assetName, ext = ext, bytes = bytes))
+                    }
                 }
             }
         }

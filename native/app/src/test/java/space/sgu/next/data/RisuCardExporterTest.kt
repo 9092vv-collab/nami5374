@@ -137,4 +137,67 @@ class RisuCardExporterTest {
         val firstUri = (assets[0] as JsonObject).string("uri")
         assertTrue(firstUri.startsWith("data:application/octet-stream;base64,"))
     }
+
+    @Test
+    fun charxExportIncludesOnlySelectedPresetImagesWithNumberedNames() {
+        val rootDir = tmp.newFolder("c4_root")
+        val charDir = File(rootDir, "c4").apply { mkdirs() }
+        File(charDir, "icon.png").writeBytes(tinyPng)
+
+        val imgRepo = space.sgu.next.data.image.ImageGenRepository(charactersRoot = rootDir)
+        val imgDir = imgRepo.genDir("c4")
+        File(imgDir, "a1.png").writeBytes(tinyPng)
+        File(imgDir, "a2.png").writeBytes(tinyPng)
+        File(imgDir, "a3.png").writeBytes(tinyPng)
+        File(imgDir, "b1.png").writeBytes(tinyPng)
+
+        val imageDoc = space.sgu.next.data.image.ImageGenDocument(
+            presets = listOf(
+                space.sgu.next.data.image.ImagePreset(
+                    id = "p1",
+                    name = "smile",
+                    imageName = "smile",
+                    imageType = "asset",
+                    images = listOf(
+                        space.sgu.next.data.image.ImagePresetImage(id = "i1", file = "a1.png", selected = true),
+                        space.sgu.next.data.image.ImagePresetImage(id = "i2", file = "a2.png", selected = false),
+                        space.sgu.next.data.image.ImagePresetImage(id = "i3", file = "a3.png", selected = true),
+                    ),
+                ),
+                space.sgu.next.data.image.ImagePreset(
+                    id = "p2",
+                    name = "unpicked",
+                    imageName = "unpicked",
+                    imageType = "asset",
+                    images = listOf(
+                        space.sgu.next.data.image.ImagePresetImage(id = "i4", file = "b1.png", selected = false),
+                    ),
+                ),
+            ),
+        )
+
+        val result = RisuCardExporter.export(
+            characterId = "c4",
+            card = sampleCard(),
+            characterDir = charDir,
+            imageDoc = imageDoc,
+            imageGenRepository = imgRepo,
+            format = RisuExportFormat.Charx,
+        )
+
+        assertEquals(2, result.assetCount)
+        val entries = mutableMapOf<String, ByteArray>()
+        ZipInputStream(ByteArrayInputStream(result.bytes)).use { zis ->
+            while (true) {
+                val e = zis.nextEntry ?: break
+                entries[e.name] = zis.readBytes()
+                zis.closeEntry()
+            }
+        }
+        val parsedCard = JsonCodec.parseObjectOrNull(String(entries.getValue("card.json"), Charsets.UTF_8))!!
+        val assets = (parsedCard.obj("data")?.get("assets") as JsonArray).map { it as JsonObject }
+        val risuAssets = assets.filter { it.string("type") == "x-risu-asset" }.map { it.string("name") }
+        assertEquals(listOf("smile_1", "smile_2"), risuAssets)
+    }
 }
+

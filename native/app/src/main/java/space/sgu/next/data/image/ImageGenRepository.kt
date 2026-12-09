@@ -31,12 +31,41 @@ import space.sgu.next.core.storage.objList
 import space.sgu.next.core.storage.string
 import space.sgu.next.core.storage.stringList
 import space.sgu.next.core.storage.stringOrNull
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import space.sgu.next.data.background.BackgroundWorkRepository
 import space.sgu.next.data.character.CardFields
 import space.sgu.next.data.style.ArtStyleRepository
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
+import java.util.zip.CRC32
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
 import kotlin.random.Random
+
+enum class CompressFormatOption(val id: String, val label: String, val ext: String) {
+    WEBP("webp", "WebP (추천)", "webp"),
+    JPEG("jpg", "JPEG", "jpg"),
+}
+
+enum class CompressScope(val label: String) {
+    UNCOMPRESSED("PNG만"),
+    SELECTED("선별만"),
+    ALL("전체"),
+}
+
+data class CompressResult(
+    val converted: Int,
+    val skipped: Int,
+    val savedBytes: Long,
+)
+
+data class SelectedZipResult(
+    val fileName: String,
+    val bytes: ByteArray,
+    val imageCount: Int,
+)
 
 /**
  * Per-character image generation repository (`files/characters/<id>/imagegen.json`).
@@ -810,6 +839,186 @@ class ImageGenRepository(
                 },
             )
         }
+    }
+
+    suspend fun applyImageSelections(characterId: String, selectedByImageId: Map<String, Boolean>) {
+        if (selectedByImageId.isEmpty()) return
+        mutate(characterId) { doc ->
+            doc.copy(
+                presets = doc.presets.map { p ->
+                    val changed = p.images.any { im ->
+                        val next = selectedByImageId[im.id]
+                        next != null && next != im.selected
+                    }
+                    if (!changed) p
+                    else p.copy(
+                        images = p.images.map { im ->
+                            val next = selectedByImageId[im.id]
+                            if (next != null && next != im.selected) im.copy(selected = next) else im
+                        },
+                    )
+                },
+            )
+        }
+    }
+
+    fun countCompressTargets(doc: ImageGenDocument, scope: CompressScope): Int =
+        doc.presets.sumOf { p -> p.images.count { im -> matchesCompressScope(im, scope) } }
+
+    private fun matchesCompressScope(img: ImagePresetImage, scope: CompressScope): Boolean =
+        when (scope) {
+            CompressScope.ALL -> true
+            CompressScope.SELECTED -> img.selected
+            CompressScope.UNCOMPRESSED -> {
+                val ext = img.file.substringAfterLast('.', "").lowercase()
+                ext != "webp" && ext != "jpg" && ext != "jpeg"
+            }
+        }
+
+    @Suppress("DEPRECATION")
+    suspend fun compressPresetImages(
+        characterId: String,
+        format: CompressFormatOption,
+        quality: Int,
+        scope: CompressScope,
+        onProgress: (done: Int, total: Int) -> Unit = { _, _ -> },
+    ): CompressResult = withContext(Dispatchers.IO) {
+        val doc = stateFor(characterId).value
+        val q = quality.coerceIn(5, 100)
+        val targets = doc.presets.flatMap { p ->
+            p.images.filter { matchesCompressScope(it, scope) }.map { p.id to it }
+        }
+        val total = targets.size
+        onProgress(0, total)
+        if (total == 0) return@withContext CompressResult(converted = 0, skipped = 0, savedBytes = 0L)
+
+        val compressFmt = when (format) {
+            CompressFormatOption.WEBP -> Bitmap.CompressFormat.WEBP
+            CompressFormatOption.JPEG -> Bitmap.CompressFormat.JPEG
+        }
+        val replacedByImageId = mutableMapOf<String, String>()
+        val filesToDelete = mutableListOf<File>()
+        var done = 0
+        var converted = 0
+        var skipped = 0
+        var savedBytes = 0L
+
+        for ((_, img) in targets) {
+            val srcFile = imageFile(characterId, img.file)
+            if (!srcFile.isFile) {
+                skipped++
+                onProgress(++done, total)
+                continue
+            }
+            val origBytes = srcFile.length()
+            val srcExt = srcFile.extension.lowercase()
+            val bmp = runCatching { BitmapFactory.decodeFile(srcFile.absolutePath) }.getOrNull()
+            if (bmp == null) {
+                skipped++
+                onProgress(++done, total)
+                continue
+            }
+            val encoded = try {
+                val baos = ByteArrayOutputStream()
+                val ok = bmp.compress(compressFmt, q, baos)
+                if (ok) baos.toByteArray() else null
+            } finally {
+                bmp.recycle()
+            }
+            if (encoded == null || encoded.isEmpty()) {
+                skipped++
+                onProgress(++done, total)
+                continue
+            }
+            val smaller = encoded.size.toLong() < origBytes
+            val extChanged = srcExt != format.ext
+            if (smaller || extChanged) {
+                val baseName = img.file.substringBeforeLast('.')
+                val newFileName = "$baseName.${format.ext}"
+                val dstFile = imageFile(characterId, newFileName)
+                AtomicFileStore.writeBytesAtomic(dstFile, encoded)
+                if (newFileName != img.file) {
+                    filesToDelete.add(srcFile)
+                }
+                replacedByImageId[img.id] = newFileName
+                savedBytes += (origBytes - encoded.size.toLong())
+                converted++
+            } else {
+                skipped++
+            }
+            onProgress(++done, total)
+        }
+
+        if (replacedByImageId.isNotEmpty()) {
+            mutate(characterId) { cur ->
+                cur.copy(
+                    presets = cur.presets.map { p ->
+                        val hasUpdate = p.images.any { it.id in replacedByImageId }
+                        if (!hasUpdate) p
+                        else p.copy(
+                            images = p.images.map { im ->
+                                val nextFile = replacedByImageId[im.id]
+                                if (nextFile != null) im.copy(file = nextFile) else im
+                            },
+                        )
+                    },
+                )
+            }
+            for (oldFile in filesToDelete) {
+                runCatching { oldFile.delete() }
+            }
+        }
+
+        CompressResult(converted = converted, skipped = skipped, savedBytes = savedBytes)
+    }
+
+    suspend fun exportSelectedZip(
+        characterId: String,
+        doc: ImageGenDocument,
+    ): SelectedZipResult = withContext(Dispatchers.IO) {
+        val baos = ByteArrayOutputStream()
+        val usedNames = mutableSetOf<String>()
+        var count = 0
+        ZipOutputStream(baos).use { zos ->
+            for (preset in doc.presets) {
+                val picked = preset.images.filter { it.selected }
+                if (picked.isEmpty()) continue
+                val baseRaw = preset.imageName.trim().ifBlank { preset.name.trim() }.ifBlank { "image" }
+                val baseSafe = baseRaw.replace(Regex("[\\\\/:*?\"<>|\\s]+"), "_").trim('_').ifBlank { "image" }
+                picked.forEachIndexed { idx, img ->
+                    val file = imageFile(characterId, img.file)
+                    if (!file.isFile) return@forEachIndexed
+                    val bytes = runCatching { file.readBytes() }.getOrNull() ?: return@forEachIndexed
+                    val ext = file.extension.lowercase().ifBlank { "png" }
+                    val stem = if (picked.size == 1) baseSafe else "${baseSafe}_${idx + 1}"
+                    var entryName = "$stem.$ext"
+                    var dup = 2
+                    while (!usedNames.add(entryName.lowercase())) {
+                        entryName = "${stem}_${dup}.$ext"
+                        dup++
+                    }
+                    val entry = ZipEntry(entryName).apply {
+                        method = ZipEntry.STORED
+                        size = bytes.size.toLong()
+                        compressedSize = bytes.size.toLong()
+                        crc = CRC32().apply { update(bytes) }.value
+                    }
+                    zos.putNextEntry(entry)
+                    zos.write(bytes)
+                    zos.closeEntry()
+                    count++
+                }
+            }
+        }
+        val zipStem = (doc.templateName?.trim()?.ifBlank { null } ?: "selected_images")
+            .replace(Regex("[\\\\/:*?\"<>|]+"), "_")
+            .trim()
+            .ifBlank { "selected_images" }
+        SelectedZipResult(
+            fileName = "${zipStem}_selected.zip",
+            bytes = baos.toByteArray(),
+            imageCount = count,
+        )
     }
 
     suspend fun deletePresetImage(characterId: String, presetId: String, imageId: String) {

@@ -46,6 +46,7 @@ import androidx.compose.material.icons.outlined.CheckBox
 import androidx.compose.material.icons.outlined.CheckBoxOutlineBlank
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.LockOpen
@@ -55,6 +56,7 @@ import androidx.compose.material.icons.outlined.SelectAll
 import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.material.icons.outlined.SwapHoriz
 import androidx.compose.material.icons.outlined.UploadFile
+import androidx.compose.material.icons.outlined.ZoomIn
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -105,6 +107,8 @@ import kotlinx.serialization.json.put
 import space.sgu.next.core.media.ImageExifInfo
 import space.sgu.next.core.media.PngExifReader
 import space.sgu.next.core.platform.PlatformBridge
+import space.sgu.next.data.image.CompressFormatOption
+import space.sgu.next.data.image.CompressScope
 import space.sgu.next.data.image.ImageGenDocument
 import space.sgu.next.data.image.ImageGenNames
 import space.sgu.next.data.image.ImageGenProgress
@@ -396,6 +400,10 @@ fun ImagePresetsScreen(
     val templateState by templateRepository.state.collectAsState()
 
     var showTemplateLibrary by remember { mutableStateOf(false) }
+    var showImagePicker by remember { mutableStateOf(false) }
+    var showCompressDialog by remember { mutableStateOf(false) }
+    var zipExporting by remember { mutableStateOf(false) }
+    var actionNotice by remember { mutableStateOf<String?>(null) }
     var editingPresetId by remember { mutableStateOf<String?>(null) }
     var selectionMode by remember { mutableStateOf(false) }
     var selectedIds by remember { mutableStateOf<Set<String>>(emptySet()) }
@@ -403,6 +411,23 @@ fun ImagePresetsScreen(
     var showAddPresetDialog by remember { mutableStateOf(false) }
 
     val editingPreset = editingPresetId?.let { id -> doc.presets.firstOrNull { it.id == id } }
+
+    if (showImagePicker) {
+        BackHandler { showImagePicker = false }
+        ImagePickerView(
+            characterId = characterId,
+            doc = doc,
+            progress = progress,
+            repository = repository,
+            artStyle = artStyle,
+            onClose = { showImagePicker = false },
+            onEditPreset = { presetId ->
+                showImagePicker = false
+                editingPresetId = presetId
+            },
+        )
+        return
+    }
 
     if (showTemplateLibrary) {
         BackHandler { showTemplateLibrary = false }
@@ -581,6 +606,125 @@ fun ImagePresetsScreen(
                     Icon(Icons.Outlined.Add, contentDescription = "프리셋 추가", tint = NamiColors.Ink)
                 }
             }
+            if (doc.presets.isNotEmpty()) {
+                val totalImages = remember(doc.presets) { doc.presets.sumOf { it.images.size } }
+                val totalPicked = remember(doc.presets) { doc.presets.sumOf { p -> p.images.count { it.selected } } }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 2.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    OutlinedButton(
+                        enabled = totalImages > 0,
+                        onClick = { showImagePicker = true },
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Text(
+                            text = if (totalPicked > 0) "이미지 선별 ($totalPicked)" else "이미지 선별",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = if (totalImages > 0) NamiColors.Ink else NamiColors.Sub,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    OutlinedButton(
+                        enabled = totalImages > 0 && !progress.running,
+                        onClick = { showCompressDialog = true },
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Text(
+                            text = "이미지 압축",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = if (totalImages > 0 && !progress.running) NamiColors.Ink else NamiColors.Sub,
+                            maxLines = 1,
+                        )
+                    }
+                    OutlinedButton(
+                        enabled = totalPicked > 0 && !zipExporting,
+                        onClick = {
+                            zipExporting = true
+                            actionNotice = null
+                            scope.launch {
+                                try {
+                                    val result = repository.exportSelectedZip(characterId, doc)
+                                    if (result.imageCount == 0) {
+                                        actionNotice = "선별된 이미지가 없습니다. 이미지 선별에서 먼저 선택해 주세요."
+                                        zipExporting = false
+                                        return@launch
+                                    }
+                                    val picker = PlatformBridge.pickFileToSave
+                                    if (picker != null) {
+                                        picker("선별 이미지 ZIP 저장", result.fileName) { file ->
+                                            if (file != null) {
+                                                scope.launch(Dispatchers.IO) {
+                                                    runCatching { file.writeBytes(result.bytes) }
+                                                        .onSuccess {
+                                                            actionNotice = "선별 이미지 ${result.imageCount}장 ZIP 저장 완료 (${file.name})"
+                                                        }
+                                                        .onFailure { err ->
+                                                            actionNotice = "ZIP 저장 실패: ${err.message}"
+                                                        }
+                                                    zipExporting = false
+                                                }
+                                            } else {
+                                                zipExporting = false
+                                            }
+                                        }
+                                    } else {
+                                        val exportDir = File(repository.genDir(characterId).parentFile, "exports").apply { mkdirs() }
+                                        val outFile = File(exportDir, result.fileName)
+                                        withContext(Dispatchers.IO) { outFile.writeBytes(result.bytes) }
+                                        actionNotice = "선별 이미지 ${result.imageCount}장 저장됨: ${outFile.name}"
+                                        zipExporting = false
+                                    }
+                                } catch (t: Throwable) {
+                                    actionNotice = "ZIP 내보내기 실패: ${t.message}"
+                                    zipExporting = false
+                                }
+                            }
+                        },
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Text(
+                            text = if (zipExporting) "압축 중..." else "선별 ZIP",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = if (totalPicked > 0 && !zipExporting) NamiColors.Ink else NamiColors.Sub,
+                            maxLines = 1,
+                        )
+                    }
+                }
+            }
+            if (actionNotice != null) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 4.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(NamiColors.Card)
+                        .border(1.dp, NamiColors.Line, RoundedCornerShape(10.dp))
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        text = actionNotice.orEmpty(),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = NamiColors.Ink,
+                        modifier = Modifier.weight(1f),
+                    )
+                    IconButton(
+                        onClick = { actionNotice = null },
+                        modifier = Modifier.size(22.dp),
+                    ) {
+                        Icon(Icons.Outlined.Close, contentDescription = "알림 닫기", tint = NamiColors.Sub, modifier = Modifier.size(16.dp))
+                    }
+                }
+            }
         }
 
         GenerationProgressBanner(
@@ -693,16 +837,17 @@ fun ImagePresetsScreen(
                                 )
                             }
                             if (preset.images.isNotEmpty()) {
+                                val pickedCount = preset.images.count { it.selected }
                                 Box(
                                     modifier = Modifier
                                         .align(Alignment.BottomEnd)
                                         .padding(6.dp)
                                         .clip(RoundedCornerShape(50))
-                                        .background(Color.Black.copy(alpha = 0.6f))
+                                        .background(if (pickedCount > 0) NamiColors.Accent else Color.Black.copy(alpha = 0.6f))
                                         .padding(horizontal = 7.dp, vertical = 2.dp),
                                 ) {
                                     Text(
-                                        text = "${preset.images.size}",
+                                        text = if (pickedCount > 0) "✓ $pickedCount/${preset.images.size}" else "${preset.images.size}",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = Color.White,
                                     )
@@ -824,6 +969,125 @@ fun ImagePresetsScreen(
             },
             dismissButton = {
                 TextButton(onClick = { showAddPresetDialog = false }) { Text("취소", color = NamiColors.Sub) }
+            },
+        )
+    }
+
+    // ---- Compress Preset Images Dialog ----
+    if (showCompressDialog) {
+        var format by remember { mutableStateOf(CompressFormatOption.WEBP) }
+        var targetScope by remember { mutableStateOf(CompressScope.UNCOMPRESSED) }
+        var quality by remember { mutableStateOf(85) }
+        var running by remember { mutableStateOf(false) }
+        var doneCount by remember { mutableStateOf(0) }
+        var totalCount by remember { mutableStateOf(0) }
+        val targetCount = remember(doc.presets, targetScope) { repository.countCompressTargets(doc, targetScope) }
+
+        AlertDialog(
+            onDismissRequest = { if (!running) showCompressDialog = false },
+            containerColor = NamiColors.Card,
+            title = { Text("이미지 압축") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(
+                        text = "생성된 프리셋 이미지를 WebP/JPEG로 변환해 용량과 .charx 크기를 크게 줄입니다.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = NamiColors.Sub,
+                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("포맷", style = MaterialTheme.typography.labelLarge, color = NamiColors.Ink)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            CompressFormatOption.entries.forEach { opt ->
+                                SelectChip(
+                                    label = opt.label,
+                                    selected = format == opt,
+                                    onClick = { if (!running) format = opt },
+                                )
+                            }
+                        }
+                    }
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("대상 (현재 ${targetCount}장)", style = MaterialTheme.typography.labelLarge, color = NamiColors.Ink)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            CompressScope.entries.forEach { sc ->
+                                SelectChip(
+                                    label = sc.label,
+                                    selected = targetScope == sc,
+                                    onClick = { if (!running) targetScope = sc },
+                                )
+                            }
+                        }
+                    }
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("품질 (${quality}%)", style = MaterialTheme.typography.labelLarge, color = NamiColors.Ink)
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            listOf(70, 80, 85, 90, 95).forEach { q ->
+                                SelectChip(
+                                    label = "${q}%",
+                                    selected = quality == q,
+                                    onClick = { if (!running) quality = q },
+                                )
+                            }
+                        }
+                    }
+                    if (running) {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            val frac = if (totalCount > 0) doneCount.toFloat() / totalCount.toFloat() else 0f
+                            LinearProgressIndicator(
+                                progress = { frac.coerceIn(0f, 1f) },
+                                modifier = Modifier.fillMaxWidth(),
+                                color = NamiColors.Accent,
+                                trackColor = NamiColors.SurfaceMuted,
+                            )
+                            Text(
+                                text = "압축 중... $doneCount / $totalCount",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = NamiColors.Sub,
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = !running && targetCount > 0,
+                    onClick = {
+                        running = true
+                        doneCount = 0
+                        totalCount = targetCount
+                        scope.launch {
+                            try {
+                                val res = repository.compressPresetImages(
+                                    characterId = characterId,
+                                    format = format,
+                                    quality = quality,
+                                    scope = targetScope,
+                                ) { done, total ->
+                                    doneCount = done
+                                    totalCount = total
+                                }
+                                val savedText = when {
+                                    res.savedBytes >= 1024L * 1024L -> String.format("%.1fMB 절감", res.savedBytes / (1024.0 * 1024.0))
+                                    res.savedBytes >= 1024L -> "${res.savedBytes / 1024L}KB 절감"
+                                    res.savedBytes > 0L -> "${res.savedBytes}B 절감"
+                                    else -> "용량 변화 없음"
+                                }
+                                actionNotice = "${res.converted}장 ${format.ext.uppercase()} 압축 완료 ($savedText)"
+                            } catch (t: Throwable) {
+                                actionNotice = "이미지 압축 실패: ${t.message}"
+                            } finally {
+                                running = false
+                                showCompressDialog = false
+                            }
+                        }
+                    },
+                ) { Text(if (running) "진행 중..." else "압축 시작", color = if (!running && targetCount > 0) NamiColors.Accent else NamiColors.Sub) }
+            },
+            dismissButton = {
+                TextButton(
+                    enabled = !running,
+                    onClick = { showCompressDialog = false },
+                ) { Text("취소", color = NamiColors.Sub) }
             },
         )
     }
@@ -1812,3 +2076,369 @@ private fun presetFieldColors() = OutlinedTextFieldDefaults.colors(
     unfocusedBorderColor = NamiColors.Line,
     focusedBorderColor = NamiColors.Ink,
 )
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ImagePickerView(
+    characterId: String,
+    doc: ImageGenDocument,
+    progress: ImageGenProgress,
+    repository: ImageGenRepository,
+    artStyle: ArtStyleConfig?,
+    onClose: () -> Unit,
+    onEditPreset: (String) -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    var pickedMap by remember(characterId) {
+        mutableStateOf(
+            buildMap {
+                for (p in doc.presets) {
+                    for (im in p.images) put(im.id, im.selected)
+                }
+            },
+        )
+    }
+    var scalePct by remember { mutableStateOf(100) }
+    var onlyUnpicked by remember { mutableStateOf(false) }
+    var saving by remember { mutableStateOf(false) }
+    var zoomedInfo by remember { mutableStateOf<Pair<File, String>?>(null) }
+
+    if (zoomedInfo != null) {
+        BackHandler { zoomedInfo = null }
+    }
+
+    val presetsWithImages = remember(doc.presets) { doc.presets.filter { it.images.isNotEmpty() } }
+    val allImageIds = remember(presetsWithImages) { presetsWithImages.flatMap { p -> p.images.map { it.id } } }
+    val selectedCount = allImageIds.count { id -> pickedMap[id] ?: false }
+    val allSelected = allImageIds.isNotEmpty() && selectedCount == allImageIds.size
+
+    val visiblePresets = remember(presetsWithImages, pickedMap, onlyUnpicked) {
+        if (!onlyUnpicked) presetsWithImages
+        else presetsWithImages.filter { p -> p.images.none { im -> pickedMap[im.id] ?: im.selected } }
+    }
+
+    fun saveAndThen(after: () -> Unit) {
+        if (saving) return
+        saving = true
+        scope.launch {
+            try {
+                repository.applyImageSelections(characterId, pickedMap)
+            } finally {
+                saving = false
+            }
+            after()
+        }
+    }
+
+    Column(modifier = Modifier.fillMaxSize().background(NamiColors.Bg)) {
+        // Header
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(NamiColors.Card)
+                .padding(horizontal = 8.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            IconButton(onClick = onClose) {
+                Icon(Icons.Outlined.Close, contentDescription = "닫기", tint = NamiColors.Ink)
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "이미지 선별",
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                    color = NamiColors.Ink,
+                )
+                Text(
+                    text = "RisuAI 추가 에셋 반영 · ${selectedCount}장 선택",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = NamiColors.Sub,
+                )
+            }
+            OutlinedButton(
+                enabled = allImageIds.isNotEmpty(),
+                onClick = {
+                    val target = !allSelected
+                    pickedMap = allImageIds.associateWith { target }
+                },
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+            ) {
+                Text(
+                    text = if (allSelected) "전체 해제" else "전체 선택",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = NamiColors.Ink,
+                )
+            }
+            Button(
+                enabled = !saving,
+                onClick = { saveAndThen(onClose) },
+                colors = ButtonDefaults.buttonColors(containerColor = NamiColors.Ink, contentColor = NamiColors.Card),
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+            ) {
+                Text(if (saving) "적용 중..." else "완료", style = MaterialTheme.typography.labelLarge)
+            }
+        }
+        HorizontalDivider(color = NamiColors.Line)
+
+        // Sub-toolbar: scale & filter
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(NamiColors.Card)
+                .padding(horizontal = 14.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text("크기", style = MaterialTheme.typography.labelMedium, color = NamiColors.Sub)
+            OutlinedButton(
+                enabled = scalePct > 60,
+                onClick = { scalePct = (scalePct - 20).coerceAtLeast(60) },
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
+                modifier = Modifier.height(30.dp),
+            ) { Text("-", color = NamiColors.Ink) }
+            Text("${scalePct}%", style = MaterialTheme.typography.labelMedium, color = NamiColors.Ink)
+            OutlinedButton(
+                enabled = scalePct < 200,
+                onClick = { scalePct = (scalePct + 20).coerceAtMost(200) },
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
+                modifier = Modifier.height(30.dp),
+            ) { Text("+", color = NamiColors.Ink) }
+            Spacer(Modifier.weight(1f))
+            SelectChip(
+                label = "미선별만 보기",
+                selected = onlyUnpicked,
+                onClick = { onlyUnpicked = !onlyUnpicked },
+            )
+        }
+        HorizontalDivider(color = NamiColors.Line)
+
+        GenerationProgressBanner(
+            progress = progress,
+            onCancel = { repository.cancelGeneration(characterId) },
+        )
+
+        if (visiblePresets.isEmpty()) {
+            Box(
+                modifier = Modifier.fillMaxSize().padding(24.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = if (onlyUnpicked) "모든 프리셋에 선별된 이미지가 있어요!" else "선별할 생성 이미지가 없어요.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = NamiColors.Sub,
+                )
+            }
+        } else {
+            val cardWidth = (148f * scalePct / 100f).dp
+            LazyColumn(
+                modifier = Modifier.weight(1f),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                items(visiblePresets, key = { it.id }) { preset ->
+                    val pickedInPreset = preset.images.filter { im -> pickedMap[im.id] ?: im.selected }
+                    val baseAssetName = preset.imageName.trim().ifBlank { preset.name.trim() }.ifBlank { preset.id }
+                    val spec = preset.size ?: ImageSizeSpec.Portrait
+                    val ratio = (spec.width.toFloat() / spec.height.toFloat()).coerceIn(0.55f, 1.8f)
+
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(NamiColors.Card)
+                            .border(1.dp, NamiColors.Line, RoundedCornerShape(14.dp))
+                            .padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        // Preset section header
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    Text(
+                                        text = preset.name.ifBlank { "(이름 없음)" },
+                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                        color = NamiColors.Ink,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        text = "${pickedInPreset.size}/${preset.images.size}",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                        color = if (pickedInPreset.isNotEmpty()) NamiColors.Accent else NamiColors.Sub,
+                                    )
+                                }
+                                if (preset.note.isNotBlank()) {
+                                    Text(
+                                        text = preset.note,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = NamiColors.Sub,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+                            OutlinedButton(
+                                enabled = !progress.running,
+                                onClick = { repository.generatePresetsQueue(characterId, listOf(preset.id)) },
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                modifier = Modifier.height(30.dp),
+                            ) {
+                                Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(14.dp), tint = NamiColors.Ink)
+                                Spacer(Modifier.width(3.dp))
+                                Text("생성", style = MaterialTheme.typography.labelSmall, color = NamiColors.Ink)
+                            }
+                            IconButton(
+                                onClick = { saveAndThen { onEditPreset(preset.id) } },
+                                modifier = Modifier.size(30.dp),
+                            ) {
+                                Icon(Icons.Outlined.Edit, contentDescription = "프리셋 편집", tint = NamiColors.Sub, modifier = Modifier.size(16.dp))
+                            }
+                        }
+
+                        // Images grid
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            preset.images.forEach { img ->
+                                val isPicked = pickedMap[img.id] ?: img.selected
+                                val pickedIdx = if (isPicked) pickedInPreset.indexOfFirst { it.id == img.id } else -1
+                                val reflectedAssetName = when {
+                                    !isPicked || pickedIdx < 0 -> null
+                                    pickedInPreset.size == 1 -> baseAssetName
+                                    else -> "${baseAssetName}_${pickedIdx + 1}"
+                                }
+                                val file = repository.imageFile(characterId, img.file)
+                                val bmp = rememberDiskImageBitmap(file)
+                                val cardShape = RoundedCornerShape(12.dp)
+
+                                Column(
+                                    modifier = Modifier
+                                        .width(cardWidth)
+                                        .clip(cardShape)
+                                        .background(NamiColors.SurfaceMuted)
+                                        .border(
+                                            width = if (isPicked) 2.5.dp else 1.dp,
+                                            color = if (isPicked) NamiColors.Accent else NamiColors.Line,
+                                            shape = cardShape,
+                                        )
+                                        .clickable {
+                                            pickedMap = pickedMap + (img.id to !isPicked)
+                                        },
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .aspectRatio(ratio),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        if (bmp != null) {
+                                            Image(
+                                                bitmap = bmp,
+                                                contentDescription = preset.name,
+                                                contentScale = ContentScale.Crop,
+                                                alignment = Alignment.TopCenter,
+                                                modifier = Modifier.fillMaxSize(),
+                                            )
+                                        }
+                                        // Top-right selection indicator
+                                        Box(
+                                            modifier = Modifier
+                                                .align(Alignment.TopEnd)
+                                                .padding(6.dp)
+                                                .size(24.dp)
+                                                .clip(CircleShape)
+                                                .background(if (isPicked) NamiColors.Accent else Color.Black.copy(alpha = 0.45f))
+                                                .border(1.5.dp, Color.White, CircleShape),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            if (isPicked) {
+                                                Icon(
+                                                    imageVector = Icons.Filled.Check,
+                                                    contentDescription = "선별됨",
+                                                    tint = Color.White,
+                                                    modifier = Modifier.size(15.dp),
+                                                )
+                                            }
+                                        }
+                                        // Bottom-right quick actions (zoom / delete)
+                                        Row(
+                                            modifier = Modifier
+                                                .align(Alignment.BottomEnd)
+                                                .padding(5.dp),
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                        ) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(26.dp)
+                                                    .clip(CircleShape)
+                                                    .background(Color.Black.copy(alpha = 0.55f))
+                                                    .clickable { zoomedInfo = file to preset.name },
+                                                contentAlignment = Alignment.Center,
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Outlined.ZoomIn,
+                                                    contentDescription = "원본 확대",
+                                                    tint = Color.White,
+                                                    modifier = Modifier.size(15.dp),
+                                                )
+                                            }
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(26.dp)
+                                                    .clip(CircleShape)
+                                                    .background(Color.Black.copy(alpha = 0.55f))
+                                                    .clickable {
+                                                        pickedMap = pickedMap - img.id
+                                                        scope.launch { repository.deletePresetImage(characterId, preset.id, img.id) }
+                                                    },
+                                                contentAlignment = Alignment.Center,
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Outlined.Delete,
+                                                    contentDescription = "이미지 삭제",
+                                                    tint = Color.White,
+                                                    modifier = Modifier.size(15.dp),
+                                                )
+                                            }
+                                        }
+                                    }
+                                    if (reflectedAssetName != null) {
+                                        Text(
+                                            text = reflectedAssetName,
+                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
+                                            color = Color.White,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .background(NamiColors.Accent)
+                                                .padding(horizontal = 6.dp, vertical = 3.dp),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    zoomedInfo?.let { (file, caption) ->
+        FullscreenImageDialog(
+            file = file,
+            caption = caption,
+            artStyle = artStyle,
+            onDismiss = { zoomedInfo = null },
+        )
+    }
+}
+
