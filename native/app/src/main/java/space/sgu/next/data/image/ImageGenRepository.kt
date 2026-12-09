@@ -1040,14 +1040,40 @@ class ImageGenRepository(
     }
 
     /**
-     * Loads a saved preset template into this character project.
-     * Each preset template is completely independent: its own characters, tag blocks, and presets
-     * are loaded fresh so editing one template never leaks into another template.
-     * Users can save/reflect edits back to the template library explicitly, or load saved characters
-     * from [SavedImageCharacterRepository].
+     * Switches the active preset template for this character project.
+     * - The currently active template's session (characters, tag blocks, presets, generated images)
+     *   is automatically snapshotted into [ImageGenDocument.templateSessions] so switching never wipes work.
+     * - Each template session is strictly isolated: switching to another template restores THAT template's
+     *   own saved session (if visited before) or initializes a fresh session from [template.data].
      */
     suspend fun applyTemplate(characterId: String, template: SavedImageTemplate) {
         mutate(characterId) { doc ->
+            if (doc.templateId == template.id) return@mutate doc
+
+            val updatedSessions = doc.templateSessions.toMutableMap()
+            if (doc.templateId != null || doc.characters.isNotEmpty() || doc.presets.isNotEmpty()) {
+                val prevKey = doc.templateId?.takeIf(String::isNotBlank) ?: "__default__"
+                updatedSessions[prevKey] = TemplateSessionSnapshot(
+                    templateId = prevKey,
+                    templateName = doc.templateName?.takeIf(String::isNotBlank) ?: "기본",
+                    characters = doc.characters,
+                    selectedCharacterId = doc.selectedCharacterId,
+                    presets = doc.presets,
+                )
+            }
+
+            val existingSession = updatedSessions[template.id]
+            if (existingSession != null) {
+                return@mutate doc.copy(
+                    characters = existingSession.characters,
+                    selectedCharacterId = existingSession.selectedCharacterId ?: existingSession.characters.firstOrNull()?.id,
+                    presets = existingSession.presets,
+                    templateId = template.id,
+                    templateName = template.name,
+                    templateSessions = updatedSessions,
+                )
+            }
+
             val tplData = template.data
             val tplChars = tplData.objList("characters")
             val tplCharById = tplChars.associateBy { it.string("id") }
@@ -1123,8 +1149,8 @@ class ImageGenRepository(
                     pinned = false,
                     outfit = tc.stringOrNull("outfit") ?: "기본의상",
                     size = tc.obj("size")?.let(::parseSize),
-                    freePrompt = tc.string("freePrompt"),
-                    freeNegative = tc.string("freeNegative"),
+                    freePrompt = "",
+                    freeNegative = "",
                     blocks = finalBlocks,
                 )
             }
@@ -1182,25 +1208,49 @@ class ImageGenRepository(
                 presets = newPresets,
                 templateId = template.id,
                 templateName = template.name,
+                templateSessions = updatedSessions,
             )
         }
     }
 
-    /** Exports the currently open characters & presets as a self-contained template payload. */
+    /**
+     * Exports the currently open preset template payload:
+     * - Presets (poses/actions/slots/block paths) are preserved in full.
+     * - Characters export ONLY their tag-block STRUCTURE (names, folders, types, enabled flags);
+     *   character-specific inner tag texts, character names, and free prompts are stripped so
+     *   saving a theme template (e.g. 무협/판타지/SF) never leaks one character's appearance into others.
+     */
     fun exportAsTemplateData(doc: ImageGenDocument): JsonObject = buildJsonObject {
         put("name", doc.templateName ?: "프리셋 템플릿")
+        val girlTotal = doc.characters.count { it.gender == ImageGender.Girl }
+        val boyTotal = doc.characters.count { it.gender == ImageGender.Boy }
+        var girlIdx = 0
+        var boyIdx = 0
         put(
             "characters",
             JsonArray(
                 doc.characters.map { c ->
+                    val slotName = if (c.gender == ImageGender.Girl) {
+                        girlIdx++
+                        if (girlTotal <= 1) "여" else "여 $girlIdx"
+                    } else {
+                        boyIdx++
+                        if (boyTotal <= 1) "남" else "남 $boyIdx"
+                    }
+                    val structureOnlyBlocks = c.blocks.map { b ->
+                        val keptText = when {
+                            b.isFolder -> ""
+                            b.isGenderBlock -> if (c.gender == ImageGender.Boy) "1boy" else "1girl"
+                            else -> ""
+                        }
+                        b.copy(text = keptText)
+                    }
                     buildJsonObject {
                         put("id", c.id)
-                        put("name", c.name)
+                        put("name", slotName)
                         put("gender", c.gender.wireValue)
                         c.outfit?.let { put("outfit", it) }
-                        if (c.freePrompt.isNotBlank()) put("freePrompt", c.freePrompt)
-                        if (c.freeNegative.isNotBlank()) put("freeNegative", c.freeNegative)
-                        put("blocks", serializeBlocks(c.blocks))
+                        put("blocks", serializeBlocks(structureOnlyBlocks))
                     }
                 },
             ),
@@ -1976,12 +2026,46 @@ class ImageGenRepository(
         }
 
         private fun parseDocument(root: JsonObject): ImageGenDocument {
-            val rawChars = root.objList("characters")
-            val characters = rawChars.map { co -> parseCharacter(co) }
-            val charById = characters.associateBy { it.id }
+            val characters = root.objList("characters").map { co -> parseCharacter(co) }
+            val presets = parsePresets(root.objList("presets"), characters.associateBy { it.id })
 
+            val rawSessions = root.obj("templateSessions")
+            val sessions = buildMap {
+                rawSessions?.forEach { (key, elem) ->
+                    val so = elem as? JsonObject ?: return@forEach
+                    val sChars = so.objList("characters").map { co -> parseCharacter(co) }
+                    val sPresets = parsePresets(so.objList("presets"), sChars.associateBy { it.id })
+                    put(
+                        key,
+                        TemplateSessionSnapshot(
+                            templateId = key,
+                            templateName = so.string("templateName").ifBlank { key },
+                            characters = sChars,
+                            selectedCharacterId = so.stringOrNull("selectedCharacterId"),
+                            presets = sPresets,
+                        ),
+                    )
+                }
+            }
+
+            return ImageGenDocument(
+                characters = characters,
+                selectedCharacterId = root.stringOrNull("selectedCharacterId"),
+                presets = presets,
+                previewImage = root.stringOrNull("preview")?.takeIf(String::isNotBlank),
+                iconGallery = root.stringList("iconGallery"),
+                templateId = root.stringOrNull("templateId")?.takeIf(String::isNotBlank),
+                templateName = root.stringOrNull("templateName")?.takeIf(String::isNotBlank),
+                templateSessions = sessions,
+                seedFixed = root.boolean("seedFixed"),
+                lastSeed = root.longOrNull("lastSeed"),
+                rawRoot = root,
+            )
+        }
+
+        private fun parsePresets(rawPresets: List<JsonObject>, charById: Map<String, ImageCharacter>): List<ImagePreset> {
             val takenSlots = mutableSetOf<String>()
-            val presets = root.objList("presets").map { po ->
+            return rawPresets.map { po ->
                 val rawSlots = po.objList("chars")
                 val slots = rawSlots.map { so ->
                     val sid = so.stringOrNull("slotId")
@@ -2031,19 +2115,6 @@ class ImageGenRepository(
                     images = images,
                 )
             }
-
-            return ImageGenDocument(
-                characters = characters,
-                selectedCharacterId = root.stringOrNull("selectedCharacterId"),
-                presets = presets,
-                previewImage = root.stringOrNull("preview")?.takeIf(String::isNotBlank),
-                iconGallery = root.stringList("iconGallery"),
-                templateId = root.stringOrNull("templateId")?.takeIf(String::isNotBlank),
-                templateName = root.stringOrNull("templateName")?.takeIf(String::isNotBlank),
-                seedFixed = root.boolean("seedFixed"),
-                lastSeed = root.longOrNull("lastSeed"),
-                rawRoot = root,
-            )
         }
 
         private fun parseCharacter(co: JsonObject): ImageCharacter {
@@ -2106,36 +2177,88 @@ class ImageGenRepository(
             )
         }
 
+        private fun serializeCharactersJson(characters: List<ImageCharacter>): JsonArray = JsonArray(
+            characters.map { c ->
+                buildJsonObject {
+                    put("id", c.id)
+                    put("name", c.name)
+                    put("gender", c.gender.wireValue)
+                    if (c.pinned) put("pinned", true)
+                    c.outfit?.takeIf(String::isNotBlank)?.let { put("outfit", it) }
+                    c.size?.let { put("size", encodeSize(it)) }
+                    put("freePrompt", c.freePrompt)
+                    put("freeNegative", c.freeNegative)
+                    put(
+                        "blocks",
+                        JsonArray(
+                            c.blocks.map { b ->
+                                buildJsonObject {
+                                    put("name", b.name)
+                                    put("type", b.type.wireValue)
+                                    put("text", b.text)
+                                    put("enabled", b.enabled)
+                                    b.folder?.takeIf(String::isNotBlank)?.let { put("folder", it) }
+                                }
+                            },
+                        ),
+                    )
+                }
+            },
+        )
+
+        private fun serializePresetsJson(presets: List<ImagePreset>): JsonArray = JsonArray(
+            presets.map { p ->
+                buildJsonObject {
+                    put("id", p.id)
+                    put("name", p.name)
+                    put("imageName", p.imageName)
+                    put("imageType", p.imageType)
+                    if (p.note.isNotBlank()) put("note", p.note)
+                    p.size?.let { put("size", encodeSize(it)) }
+                    put("assetPrompt", p.assetPrompt)
+                    put("assetNegative", p.assetNegative)
+                    put(
+                        "chars",
+                        JsonArray(
+                            p.chars.map { s ->
+                                buildJsonObject {
+                                    put("slotId", s.slotId)
+                                    put("gender", s.gender.wireValue)
+                                    put("characterId", s.characterId?.let(::JsonPrimitive) ?: JsonNull)
+                                    put("blocks", JsonArray(s.blocks.map(::JsonPrimitive)))
+                                    put("prompt", s.prompt)
+                                    put("negative", s.negative)
+                                    put(
+                                        "pos",
+                                        buildJsonObject {
+                                            put("mode", s.pos.mode)
+                                            put("col", s.pos.col)
+                                            put("row", s.pos.row)
+                                        },
+                                    )
+                                }
+                            },
+                        ),
+                    )
+                    put(
+                        "images",
+                        JsonArray(
+                            p.images.map { im ->
+                                buildJsonObject {
+                                    put("id", im.id)
+                                    put("file", im.file)
+                                    if (im.selected) put("selected", true)
+                                }
+                            },
+                        ),
+                    )
+                }
+            },
+        )
+
         private fun serializeDocument(doc: ImageGenDocument): JsonObject {
             val root = doc.rawRoot.toMutableMap()
-            root["characters"] = JsonArray(
-                doc.characters.map { c ->
-                    buildJsonObject {
-                        put("id", c.id)
-                        put("name", c.name)
-                        put("gender", c.gender.wireValue)
-                        if (c.pinned) put("pinned", true)
-                        c.outfit?.takeIf(String::isNotBlank)?.let { put("outfit", it) }
-                        c.size?.let { put("size", encodeSize(it)) }
-                        put("freePrompt", c.freePrompt)
-                        put("freeNegative", c.freeNegative)
-                        put(
-                            "blocks",
-                            JsonArray(
-                                c.blocks.map { b ->
-                                    buildJsonObject {
-                                        put("name", b.name)
-                                        put("type", b.type.wireValue)
-                                        put("text", b.text)
-                                        put("enabled", b.enabled)
-                                        b.folder?.takeIf(String::isNotBlank)?.let { put("folder", it) }
-                                    }
-                                },
-                            ),
-                        )
-                    }
-                },
-            )
+            root["characters"] = serializeCharactersJson(doc.characters)
             if (doc.selectedCharacterId != null) {
                 root["selectedCharacterId"] = JsonPrimitive(doc.selectedCharacterId)
             } else {
@@ -2161,61 +2284,30 @@ class ImageGenRepository(
             } else {
                 root.remove("templateName")
             }
+            if (doc.templateSessions.isNotEmpty()) {
+                root["templateSessions"] = buildJsonObject {
+                    doc.templateSessions.forEach { (key, snap) ->
+                        put(
+                            key,
+                            buildJsonObject {
+                                put("templateName", snap.templateName)
+                                snap.selectedCharacterId?.let { put("selectedCharacterId", it) }
+                                put("characters", serializeCharactersJson(snap.characters))
+                                put("presets", serializePresetsJson(snap.presets))
+                            },
+                        )
+                    }
+                }
+            } else {
+                root.remove("templateSessions")
+            }
             root["seedFixed"] = JsonPrimitive(doc.seedFixed)
             if (doc.lastSeed != null) {
                 root["lastSeed"] = JsonPrimitive(doc.lastSeed)
             } else {
                 root.remove("lastSeed")
             }
-            root["presets"] = JsonArray(
-                doc.presets.map { p ->
-                    buildJsonObject {
-                        put("id", p.id)
-                        put("name", p.name)
-                        put("imageName", p.imageName)
-                        put("imageType", p.imageType)
-                        if (p.note.isNotBlank()) put("note", p.note)
-                        p.size?.let { put("size", encodeSize(it)) }
-                        put("assetPrompt", p.assetPrompt)
-                        put("assetNegative", p.assetNegative)
-                        put(
-                            "chars",
-                            JsonArray(
-                                p.chars.map { s ->
-                                    buildJsonObject {
-                                        put("slotId", s.slotId)
-                                        put("gender", s.gender.wireValue)
-                                        put("characterId", s.characterId?.let(::JsonPrimitive) ?: JsonNull)
-                                        put("blocks", JsonArray(s.blocks.map(::JsonPrimitive)))
-                                        put("prompt", s.prompt)
-                                        put("negative", s.negative)
-                                        put(
-                                            "pos",
-                                            buildJsonObject {
-                                                put("mode", s.pos.mode)
-                                                put("col", s.pos.col)
-                                                put("row", s.pos.row)
-                                            },
-                                        )
-                                    }
-                                },
-                            ),
-                        )
-                        put(
-                            "images",
-                            JsonArray(
-                                p.images.map { im ->
-                                    buildJsonObject {
-                                        put("id", im.id)
-                                        put("file", im.file)
-                                        if (im.selected) put("selected", true)
-                                    }
-                                },
-                            ),
-                        )
-                    }
-                },
-            )
+            root["presets"] = serializePresetsJson(doc.presets)
             return JsonObject(root)
         }
 

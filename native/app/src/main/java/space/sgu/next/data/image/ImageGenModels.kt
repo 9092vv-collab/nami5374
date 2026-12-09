@@ -164,6 +164,14 @@ data class ImagePreset(
     }
 }
 
+data class TemplateSessionSnapshot(
+    val templateId: String,
+    val templateName: String,
+    val characters: List<ImageCharacter> = emptyList(),
+    val selectedCharacterId: String? = null,
+    val presets: List<ImagePreset> = emptyList(),
+)
+
 data class ImageGenDocument(
     val characters: List<ImageCharacter> = emptyList(),
     val selectedCharacterId: String? = null,
@@ -172,6 +180,7 @@ data class ImageGenDocument(
     val iconGallery: List<String> = emptyList(),
     val templateId: String? = null,
     val templateName: String? = null,
+    val templateSessions: Map<String, TemplateSessionSnapshot> = emptyMap(),
     val seedFixed: Boolean = false,
     val lastSeed: Long? = null,
     /** Raw root JSON preserved so unknown keys (style, etc.) are never dropped. */

@@ -86,6 +86,7 @@ fun ArtStyleScreen(
     var statusMsg by remember { mutableStateOf<String?>(null) }
     var showSavePresetDialog by remember { mutableStateOf(false) }
     var presetNameInput by remember { mutableStateOf("") }
+    var pendingSwitchPreset by remember { mutableStateOf<SavedArtStyle?>(null) }
     var deletePresetTarget by remember { mutableStateOf<SavedArtStyle?>(null) }
 
     fun buildEditedStyle(): ArtStyleConfig = ArtStyleConfig(
@@ -308,9 +309,16 @@ fun ArtStyleScreen(
                                 }
                             },
                             onClick = {
-                                scope.launch {
-                                    artStyleRepository.applyPreset(preset.id)
-                                    statusMsg = "'${preset.name}' 그림체를 불러왔어요."
+                                val edited = buildEditedStyle()
+                                val hasCustomContent = edited.prompt.isNotBlank() || edited.negative.isNotBlank() || edited.quality.isNotBlank()
+                                val alreadySaved = library.presets.any { it.style == edited }
+                                if (hasCustomContent && !alreadySaved) {
+                                    pendingSwitchPreset = preset
+                                } else {
+                                    scope.launch {
+                                        artStyleRepository.applyPreset(preset.id)
+                                        statusMsg = "'${preset.name}' 그림체를 불러왔어요."
+                                    }
                                 }
                             },
                         )
@@ -318,6 +326,44 @@ fun ArtStyleScreen(
                 }
             }
         }
+    }
+
+    pendingSwitchPreset?.let { target ->
+        AlertDialog(
+            onDismissRequest = { pendingSwitchPreset = null },
+            containerColor = NamiColors.Card,
+            title = { Text("저장되지 않은 그림체 변경사항") },
+            text = {
+                Text(
+                    text = "현재 그림체가 프리셋에 저장돼 있지 않아요. '${target.name}'을(를) 바로 불러오면 현재 그림체 설정이 덮어씌워집니다.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = NamiColors.Ink,
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        pendingSwitchPreset = null
+                        presetNameInput = ""
+                        showSavePresetDialog = true
+                    },
+                ) { Text("먼저 프리셋으로 저장", color = NamiColors.Accent) }
+            },
+            dismissButton = {
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    TextButton(
+                        onClick = {
+                            pendingSwitchPreset = null
+                            scope.launch {
+                                artStyleRepository.applyPreset(target.id)
+                                statusMsg = "'${target.name}' 그림체를 불러왔어요."
+                            }
+                        },
+                    ) { Text("덮어쓰고 불러오기", color = NamiColors.Danger) }
+                    TextButton(onClick = { pendingSwitchPreset = null }) { Text("취소", color = NamiColors.Sub) }
+                }
+            },
+        )
     }
 
     if (showSavePresetDialog) {
