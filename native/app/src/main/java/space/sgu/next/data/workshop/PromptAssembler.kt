@@ -625,7 +625,7 @@ object PromptAssembler {
                     lines.add("- ${f.id} ($lbl): op \"add\" value:{name, gender:\"girl\"|\"boy\", outfit?, blocks?:{\"경로\":\"태그\"}} | op \"patch\" id:\"c...\" value:{name?, outfit?, blocks?:{\"경로\":\"태그\"}$negHint} (AI cannot delete)")
                 }
                 "genTemplate" -> {
-                    lines.add("- ${f.id} ($lbl): op \"add\" value:{name, note?:short English scene ref (<=80 chars), assetPrompt, chars:[{gender, characterId, blocks:[\"경로\"], prompt, pos?:\"col,row\"}]} | op \"patch\" id:\"p...\" value:{note?, ...} (chars merge by slotId; no delete)")
+                    lines.add("- ${f.id} ($lbl): op \"add\" value:{name, note?:short scene ref in Korean or English (<=80 chars), assetPrompt, chars:[{gender, characterId, blocks:[\"경로\"], prompt, pos?:\"col,row\"}]} | op \"patch\" id:\"p...\" value:{note?, ...} (chars merge by slotId; no delete)")
                 }
                 "genFree" -> {
                     lines.add("- ${f.id} ($lbl): op \"patch\" id:\"c...\" value:{freePrompt?, activeBlocks?:[\"경로\"]}")

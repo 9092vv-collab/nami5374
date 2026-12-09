@@ -71,6 +71,7 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -1107,9 +1108,35 @@ private fun PresetDetailEditor(
         }
     }
 
-    var noteText by remember(preset.id, preset.note) { mutableStateOf(preset.note) }
-    var assetPrompt by remember(preset.id, preset.assetPrompt) { mutableStateOf(preset.assetPrompt) }
-    var assetNegative by remember(preset.id, preset.assetNegative) { mutableStateOf(preset.assetNegative) }
+    var noteText by remember(preset.id) { mutableStateOf(preset.note) }
+    var lastSyncedNote by remember(preset.id) { mutableStateOf(preset.note) }
+    var inFlightNotes by remember(preset.id) { mutableStateOf(0) }
+    LaunchedEffect(preset.id, preset.note) {
+        if (inFlightNotes == 0 && preset.note != lastSyncedNote) {
+            noteText = preset.note
+            lastSyncedNote = preset.note
+        }
+    }
+
+    var assetPrompt by remember(preset.id) { mutableStateOf(preset.assetPrompt) }
+    var lastSyncedAssetPrompt by remember(preset.id) { mutableStateOf(preset.assetPrompt) }
+    var inFlightAssetPrompt by remember(preset.id) { mutableStateOf(0) }
+    LaunchedEffect(preset.id, preset.assetPrompt) {
+        if (inFlightAssetPrompt == 0 && preset.assetPrompt != lastSyncedAssetPrompt) {
+            assetPrompt = preset.assetPrompt
+            lastSyncedAssetPrompt = preset.assetPrompt
+        }
+    }
+
+    var assetNegative by remember(preset.id) { mutableStateOf(preset.assetNegative) }
+    var lastSyncedAssetNegative by remember(preset.id) { mutableStateOf(preset.assetNegative) }
+    var inFlightAssetNegative by remember(preset.id) { mutableStateOf(0) }
+    LaunchedEffect(preset.id, preset.assetNegative) {
+        if (inFlightAssetNegative == 0 && preset.assetNegative != lastSyncedAssetNegative) {
+            assetNegative = preset.assetNegative
+            lastSyncedAssetNegative = preset.assetNegative
+        }
+    }
 
     Column(modifier = Modifier.fillMaxSize()) {
         // Header bar
@@ -1268,7 +1295,7 @@ private fun PresetDetailEditor(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            text = "장면 참조 (영어 · 생성 미포함)",
+                            text = "장면 참조 (한글/영어 · 생성 미포함)",
                             style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
                             color = NamiColors.Ink,
                             modifier = Modifier.weight(1f),
@@ -1284,9 +1311,20 @@ private fun PresetDetailEditor(
                         onValueChange = { raw ->
                             val clean = raw.replace('\r', ' ').replace('\n', ' ').take(ImagePreset.MAX_NOTE_LENGTH)
                             noteText = clean
-                            scope.launch { repository.updatePresetMeta(characterId, preset.id, note = clean) }
+                            val sanitized = ImagePreset.sanitizeNote(clean)
+                            if (sanitized != lastSyncedNote) {
+                                lastSyncedNote = sanitized
+                                inFlightNotes++
+                                scope.launch {
+                                    try {
+                                        repository.updatePresetMeta(characterId, preset.id, note = sanitized)
+                                    } finally {
+                                        inFlightNotes = (inFlightNotes - 1).coerceAtLeast(0)
+                                    }
+                                }
+                            }
                         },
-                        placeholder = { Text("Short English scene ref (e.g. shy smile in rain)") },
+                        placeholder = { Text("짧은 장면 설명 (예: 비 오는 날 수줍은 미소 / shy smile in rain)") },
                         singleLine = true,
                         textStyle = MaterialTheme.typography.bodyMedium,
                         colors = presetFieldColors(),
@@ -1301,7 +1339,15 @@ private fun PresetDetailEditor(
                         value = assetPrompt,
                         onValueChange = {
                             assetPrompt = it
-                            scope.launch { repository.updatePresetMeta(characterId, preset.id, assetPrompt = it) }
+                            lastSyncedAssetPrompt = it
+                            inFlightAssetPrompt++
+                            scope.launch {
+                                try {
+                                    repository.updatePresetMeta(characterId, preset.id, assetPrompt = it)
+                                } finally {
+                                    inFlightAssetPrompt = (inFlightAssetPrompt - 1).coerceAtLeast(0)
+                                }
+                            }
                         },
                         placeholder = { Text("배경, 구도, 공통 분위기 태그") },
                         minLines = 2,
@@ -1318,7 +1364,15 @@ private fun PresetDetailEditor(
                         value = assetNegative,
                         onValueChange = {
                             assetNegative = it
-                            scope.launch { repository.updatePresetMeta(characterId, preset.id, assetNegative = it) }
+                            lastSyncedAssetNegative = it
+                            inFlightAssetNegative++
+                            scope.launch {
+                                try {
+                                    repository.updatePresetMeta(characterId, preset.id, assetNegative = it)
+                                } finally {
+                                    inFlightAssetNegative = (inFlightAssetNegative - 1).coerceAtLeast(0)
+                                }
+                            }
                         },
                         enabled = !isV5Medium,
                         placeholder = { Text("공통 제외 태그") },

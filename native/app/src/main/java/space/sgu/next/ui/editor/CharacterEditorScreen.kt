@@ -151,6 +151,7 @@ fun CharacterEditorScreen(
     var showDeleteConfirm by remember { mutableStateOf(false) }
     var showIconPicker by remember { mutableStateOf(false) }
     var showZoomIcon by remember { mutableStateOf(false) }
+    var showExportDialog by remember { mutableStateOf(false) }
 
     fun mutate(transform: (JsonObject) -> JsonObject) {
         scope.launch {
@@ -242,6 +243,8 @@ fun CharacterEditorScreen(
 
     fun handleBack() {
         when {
+            showExportDialog -> showExportDialog = false
+            showZoomIcon -> showZoomIcon = false
             showIconPicker -> showIconPicker = false
             showMoveFolder -> showMoveFolder = false
             showDeleteConfirm -> showDeleteConfirm = false
@@ -280,6 +283,10 @@ fun CharacterEditorScreen(
                                 onDismissRequest = { menuExpanded = false },
                                 containerColor = NamiColors.Card,
                             ) {
+                                DropdownMenuItem(
+                                    text = { Text("내보내기 (RisuAI)") },
+                                    onClick = { menuExpanded = false; showExportDialog = true },
+                                )
                                 DropdownMenuItem(
                                     text = { Text(if (showScriptEtc) "스크립트 · 기타 닫기" else "스크립트 · 기타 열기") },
                                     onClick = { menuExpanded = false; showScriptEtc = !showScriptEtc },
@@ -518,6 +525,134 @@ fun CharacterEditorScreen(
         } else {
             showZoomIcon = false
         }
+    }
+
+    if (showExportDialog) {
+        val imgDoc by imageGenRepository.stateFor(characterId).collectAsState()
+        val presetImageCount = remember(imgDoc.presets) {
+            imgDoc.presets.count { it.images.isNotEmpty() }
+        }
+        val hasIcon = summary?.iconFile?.isFile == true
+        var exporting by remember { mutableStateOf(false) }
+        var exportStatus by remember { mutableStateOf<String?>(null) }
+
+        AlertDialog(
+            onDismissRequest = { if (!exporting) showExportDialog = false },
+            containerColor = NamiColors.Card,
+            title = { Text("RisuAI로 내보내기") },
+            text = {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        text = buildString {
+                            append(if (hasIcon) "아이콘 포함" else "아이콘 없음")
+                            append(" · 프리셋 에셋 ${presetImageCount}장")
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = NamiColors.Sub,
+                    )
+                    space.sgu.next.data.character.RisuExportFormat.entries.forEach { fmt ->
+                        val shape = RoundedCornerShape(12.dp)
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(shape)
+                                .background(NamiColors.SurfaceMuted)
+                                .border(1.dp, NamiColors.Line, shape)
+                                .clickable(enabled = !exporting) {
+                                    exporting = true
+                                    exportStatus = "${fmt.label} 생성 중..."
+                                    scope.launch {
+                                        val result = runCatching {
+                                            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                                val latestCard = repository.readCard(characterId)
+                                                val latestImg = imageGenRepository.load(characterId)
+                                                space.sgu.next.data.character.RisuCardExporter.export(
+                                                    characterId = characterId,
+                                                    card = latestCard,
+                                                    characterDir = repository.characterDir(characterId),
+                                                    imageDoc = latestImg,
+                                                    imageGenRepository = imageGenRepository,
+                                                    format = fmt,
+                                                )
+                                            }
+                                        }
+                                        result.onSuccess { exported ->
+                                            val picker = PlatformBridge.pickFileToSave
+                                            if (picker != null) {
+                                                picker("RisuAI 카드 저장 (${fmt.label})", exported.fileName) { outFile ->
+                                                    if (outFile != null) {
+                                                        scope.launch {
+                                                            val saved = runCatching {
+                                                                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                                                    outFile.writeBytes(exported.bytes)
+                                                                }
+                                                            }
+                                                            exporting = false
+                                                            if (saved.isSuccess) {
+                                                                exportStatus = "저장 완료: ${outFile.name}"
+                                                            } else {
+                                                                exportStatus = "저장 실패: ${saved.exceptionOrNull()?.message ?: "알 수 없는 오류"}"
+                                                            }
+                                                        }
+                                                    } else {
+                                                        exporting = false
+                                                        exportStatus = null
+                                                    }
+                                                }
+                                            } else {
+                                                val fallbackDir = java.io.File(repository.characterDir(characterId).parentFile?.parentFile ?: repository.characterDir(characterId), "exports")
+                                                val saved = runCatching {
+                                                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                                        fallbackDir.mkdirs()
+                                                        java.io.File(fallbackDir, exported.fileName).writeBytes(exported.bytes)
+                                                    }
+                                                }
+                                                exporting = false
+                                                exportStatus = if (saved.isSuccess) {
+                                                    "저장 완료: exports/${exported.fileName}"
+                                                } else {
+                                                    "저장 실패: ${saved.exceptionOrNull()?.message ?: "알 수 없는 오류"}"
+                                                }
+                                            }
+                                        }.onFailure { err ->
+                                            exporting = false
+                                            exportStatus = "내보내기 실패: ${err.message ?: "알 수 없는 오류"}"
+                                        }
+                                    }
+                                }
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            Text(
+                                text = fmt.label,
+                                style = MaterialTheme.typography.labelLarge,
+                                color = NamiColors.Ink,
+                            )
+                            Text(
+                                text = fmt.hint,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = NamiColors.Sub,
+                            )
+                        }
+                    }
+                    exportStatus?.let { msg ->
+                        Text(
+                            text = msg,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (msg.startsWith("저장 완료")) NamiColors.Accent else NamiColors.Sub,
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = !exporting, onClick = { showExportDialog = false }) {
+                    Text("닫기", color = NamiColors.Sub)
+                }
+            },
+        )
     }
 }
 
