@@ -208,6 +208,7 @@ fun CharacterImageTab(
                 isV5Medium = isV5Medium,
                 repository = repository,
                 templateRepository = templateRepository,
+                artStyle = currentStyle,
             )
             return
         }
@@ -458,6 +459,7 @@ fun CharacterImageTab(
             FullscreenImageDialog(
                 file = previewFile,
                 caption = selectedChar?.name,
+                artStyle = currentStyle,
                 onDismiss = { showFullscreenPreview = false },
             )
         }

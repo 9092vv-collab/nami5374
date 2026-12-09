@@ -115,6 +115,10 @@ class WorkshopRepository(
         }
     }
 
+    suspend fun toggleWebSearch(characterId: String) {
+        mutateSession(characterId) { s -> s.copy(webSearch = !s.webSearch) }
+    }
+
     suspend fun clearTurns(characterId: String) {
         mutateSession(characterId) { it.copy(turns = emptyList()) }
     }
@@ -312,6 +316,7 @@ class WorkshopRepository(
                         assembled = assembled,
                         primary = primaryProvider to primaryModel,
                         fallback = null,
+                        webSearch = session.webSearch,
                     )
                 }
 
@@ -378,6 +383,7 @@ class WorkshopRepository(
         assembled: AssembledPrompt,
         primary: Pair<ProviderConfig, ModelConfig>,
         fallback: Pair<ProviderConfig, ModelConfig>?,
+        webSearch: Boolean = false,
     ): Triple<ModelConfig, VertexChatResult, String?> {
         suspend fun invokeModel(provider: ProviderConfig, model: ModelConfig): Pair<VertexChatResult, String?> {
             var msgs = assembled.messages
@@ -421,6 +427,7 @@ class WorkshopRepository(
                     model = model,
                     messages = msgs,
                     jsonMode = jsonMode,
+                    webSearch = webSearch,
                     onDelta = ::onDelta,
                     onReasoning = ::onThought,
                 )
@@ -712,6 +719,7 @@ class WorkshopRepository(
             viewFields = viewFields,
             editFields = editFields,
             enabledRefIds = enabledRefs,
+            webSearch = root.boolean("webSearch"),
             turns = turns,
             rawRoot = root,
         )
@@ -727,6 +735,7 @@ class WorkshopRepository(
         root["viewFields"] = JsonArray(session.viewFields.map(::JsonPrimitive))
         root["editFields"] = JsonArray(session.editFields.map(::JsonPrimitive))
         root["enabledRefIds"] = JsonArray(session.enabledRefIds.map(::JsonPrimitive))
+        root["webSearch"] = JsonPrimitive(session.webSearch)
         root["turns"] = JsonArray(
             session.turns.map { t ->
                 buildJsonObject {

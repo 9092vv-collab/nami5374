@@ -53,6 +53,7 @@ class VertexChatClient(
         model: ModelConfig,
         messages: List<PromptMessage>,
         jsonMode: Boolean,
+        webSearch: Boolean = false,
         onDelta: (String) -> Unit = {},
         onReasoning: (String) -> Unit = {},
     ): VertexChatResult {
@@ -62,7 +63,7 @@ class VertexChatClient(
             firstSystem = provider.firstSystem,
             alternateRole = provider.altRole,
         )
-        val body = buildRequestBody(model = model, messages = normalized, jsonMode = jsonMode)
+        val body = buildRequestBody(model = model, messages = normalized, jsonMode = jsonMode, webSearch = webSearch)
         val encodedModel = URLEncoder.encode(model.modelId, "UTF-8")
         val streaming = provider.stream
         val url = if (streaming) {
@@ -85,6 +86,7 @@ class VertexChatClient(
         model: ModelConfig,
         messages: List<PromptMessage>,
         jsonMode: Boolean,
+        webSearch: Boolean = false,
     ): JsonObject {
         val systemParts = mutableListOf<String>()
         data class ContentTurn(val role: String, val parts: MutableList<JsonObject>)
@@ -173,6 +175,11 @@ class VertexChatClient(
             }
         }
         root["generationConfig"] = JsonObject(genConfig)
+        if (webSearch) {
+            root["tools"] = buildJsonArray {
+                add(buildJsonObject { put("googleSearch", buildJsonObject {}) })
+            }
+        }
         return JsonObject(root)
     }
 

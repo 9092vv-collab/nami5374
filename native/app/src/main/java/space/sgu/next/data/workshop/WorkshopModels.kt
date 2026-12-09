@@ -97,6 +97,7 @@ data class WorkshopSession(
     val viewFields: Set<String> = WorkshopFields.defaultViewIds,
     val editFields: Set<String> = WorkshopFields.defaultEditIds,
     val enabledRefIds: Set<String> = emptySet(),
+    val webSearch: Boolean = false,
     val turns: List<WorkshopTurn> = emptyList(),
     val rawRoot: JsonObject = JsonObject(emptyMap()),
 )

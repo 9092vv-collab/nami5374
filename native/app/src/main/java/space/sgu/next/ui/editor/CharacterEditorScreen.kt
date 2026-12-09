@@ -146,9 +146,11 @@ fun CharacterEditorScreen(
     var showScriptEtc by rememberSaveable(characterId) { mutableStateOf(false) }
     var subScreen by remember { mutableStateOf<EditorSubScreen?>(null) }
     var menuExpanded by remember { mutableStateOf(false) }
+    val currentStyle by artStyleRepository.currentStyle.collectAsState()
     var showMoveFolder by remember { mutableStateOf(false) }
     var showDeleteConfirm by remember { mutableStateOf(false) }
     var showIconPicker by remember { mutableStateOf(false) }
+    var showZoomIcon by remember { mutableStateOf(false) }
 
     fun mutate(transform: (JsonObject) -> JsonObject) {
         scope.launch {
@@ -350,6 +352,7 @@ fun CharacterEditorScreen(
                         thumbnailCache = thumbnailCache,
                         data = cardData,
                         onPickIcon = { showIconPicker = true },
+                        onZoomIcon = { showZoomIcon = true },
                         onMutate = ::mutate,
                         onOpenSub = { subScreen = it },
                     )
@@ -502,6 +505,20 @@ fun CharacterEditorScreen(
             },
         )
     }
+
+    if (showZoomIcon) {
+        val icon = summary?.iconFile
+        if (icon != null && icon.exists()) {
+            space.sgu.next.ui.image.FullscreenImageDialog(
+                file = icon,
+                caption = summary.name,
+                artStyle = currentStyle,
+                onDismiss = { showZoomIcon = false },
+            )
+        } else {
+            showZoomIcon = false
+        }
+    }
 }
 
 @Composable
@@ -550,6 +567,7 @@ private fun CharacterBasicContent(
     thumbnailCache: ThumbnailCache,
     data: JsonObject,
     onPickIcon: () -> Unit,
+    onZoomIcon: () -> Unit,
     onMutate: ((JsonObject) -> JsonObject) -> Unit,
     onOpenSub: (EditorSubScreen) -> Unit,
 ) {
@@ -598,7 +616,8 @@ private fun CharacterBasicContent(
                         modifier = Modifier
                             .size(width = 96.dp, height = 140.dp)
                             .clip(RoundedCornerShape(14.dp))
-                            .border(1.dp, NamiColors.Line, RoundedCornerShape(14.dp)),
+                            .border(1.dp, NamiColors.Line, RoundedCornerShape(14.dp))
+                            .clickable(enabled = iconFile != null, onClick = onZoomIcon),
                     )
                     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(

@@ -40,6 +40,7 @@ import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.ContentPaste
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Stop
 import androidx.compose.material.icons.outlined.Tune
@@ -251,6 +252,12 @@ fun WorkshopTab(
                     text = "권한 ${session.viewFields.size}/${session.editFields.size}",
                     icon = Icons.Outlined.Tune,
                     onClick = { showPermissions = true },
+                )
+                AgHeaderPill(
+                    text = if (session.webSearch) "웹검색 ON" else "웹검색",
+                    icon = Icons.Outlined.Public,
+                    highlighted = session.webSearch,
+                    onClick = { scope.launch { workshopRepository.toggleWebSearch(characterId) } },
                 )
                 AgHeaderPill(
                     text = "프롬프트",

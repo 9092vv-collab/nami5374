@@ -9,6 +9,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,6 +22,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -32,6 +34,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.filled.AutoAwesome
@@ -41,6 +45,7 @@ import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.CheckBox
 import androidx.compose.material.icons.outlined.CheckBoxOutlineBlank
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.Lock
@@ -81,6 +86,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -93,6 +100,8 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import space.sgu.next.core.media.ImageExifInfo
+import space.sgu.next.core.media.PngExifReader
 import space.sgu.next.core.platform.PlatformBridge
 import space.sgu.next.data.image.ImageGenDocument
 import space.sgu.next.data.image.ImageGenNames
@@ -103,6 +112,7 @@ import space.sgu.next.data.image.ImagePresetSlot
 import space.sgu.next.data.image.ImageSizeSpec
 import space.sgu.next.data.image.ImageTemplateRepository
 import space.sgu.next.data.image.SavedImageTemplate
+import space.sgu.next.data.style.ArtStyleConfig
 import space.sgu.next.ui.settings.CardPanel
 import space.sgu.next.ui.settings.SelectChip
 import space.sgu.next.ui.theme.NamiColors
@@ -128,10 +138,18 @@ fun rememberDiskImageBitmap(file: File?): ImageBitmap? {
 fun FullscreenImageDialog(
     file: File,
     caption: String? = null,
+    artStyle: ArtStyleConfig? = null,
     onDismiss: () -> Unit,
 ) {
     BackHandler { onDismiss() }
     val bmp = rememberDiskImageBitmap(file)
+    val exifKey = "${file.path}:${file.lastModified()}:${file.length()}:${artStyle?.prompt}:${artStyle?.quality}:${artStyle?.negative}"
+    val exif by produceState<ImageExifInfo?>(initialValue = null, key1 = exifKey) {
+        value = withContext(Dispatchers.IO) { PngExifReader.read(file, artStyle) }
+    }
+    val clipboard = LocalClipboardManager.current
+    var copied by remember(exifKey) { mutableStateOf(false) }
+
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(
@@ -140,30 +158,140 @@ fun FullscreenImageDialog(
             dismissOnClickOutside = true,
         ),
     ) {
-        Box(
+        Column(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color.Black.copy(alpha = 0.88f))
-                .clickable { onDismiss() }
-                .padding(24.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            if (bmp != null) {
-                Image(
-                    bitmap = bmp,
-                    contentDescription = caption ?: "확대 이미지",
-                    contentScale = ContentScale.Fit,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .clip(RoundedCornerShape(12.dp)),
+                .background(Color.Black.copy(alpha = 0.9f))
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = onDismiss,
                 )
-            } else {
-                Text("이미지를 불러올 수 없어요.", color = Color.White)
+                .padding(horizontal = 20.dp, vertical = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth(),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (bmp != null) {
+                    Image(
+                        bitmap = bmp,
+                        contentDescription = caption ?: "확대 이미지",
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .clip(RoundedCornerShape(12.dp)),
+                    )
+                } else {
+                    Text("이미지를 불러올 수 없어요.", color = Color.White)
+                }
             }
-            if (!caption.isNullOrBlank()) {
+
+            val info = exif
+            if (info != null) {
+                val panelShape = RoundedCornerShape(14.dp)
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 220.dp)
+                        .clip(panelShape)
+                        .background(Color(0xE8161618))
+                        .border(1.dp, Color.White.copy(alpha = 0.14f), panelShape)
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = {},
+                        )
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        val metaSummary = buildList {
+                            if (!caption.isNullOrBlank()) add(caption)
+                            info.seed?.let { add("Seed $it") }
+                            info.steps?.let { add("${it} steps") }
+                            info.scale?.let { add("CFG ${if (it % 1.0 == 0.0) it.toInt().toString() else it.toString()}") }
+                        }.joinToString(" · ")
+                        Text(
+                            text = metaSummary.ifBlank { "EXIF 태그 (그림체 제외)" },
+                            style = MaterialTheme.typography.labelMedium,
+                            color = Color.White.copy(alpha = 0.85f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        val copyText = info.toCopyText()
+                        if (copyText.isNotBlank()) {
+                            Row(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(50))
+                                    .background(Color.White.copy(alpha = 0.12f))
+                                    .clickable {
+                                        clipboard.setText(AnnotatedString(copyText))
+                                        copied = true
+                                    }
+                                    .padding(horizontal = 10.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Icon(
+                                    imageVector = if (copied) Icons.Filled.Check else Icons.Outlined.ContentCopy,
+                                    contentDescription = "태그 복사",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(13.dp),
+                                )
+                                Text(
+                                    text = if (copied) "복사됨" else "복사",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color.White,
+                                )
+                            }
+                        }
+                    }
+
+                    SelectionContainer {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            if (info.basePrompt.isNotBlank()) {
+                                ExifTagRow(label = "베이스", text = info.basePrompt)
+                            }
+                            info.chars.forEachIndexed { idx, c ->
+                                if (c.prompt.isNotBlank()) {
+                                    ExifTagRow(label = "캐릭터 ${idx + 1}", text = c.prompt)
+                                }
+                                if (c.negative.isNotBlank()) {
+                                    ExifTagRow(
+                                        label = "캐릭터 ${idx + 1} 제외",
+                                        text = c.negative,
+                                        labelColor = Color(0xFFFFB4AB),
+                                    )
+                                }
+                            }
+                            if (info.baseNegative.isNotBlank()) {
+                                ExifTagRow(
+                                    label = "네거티브",
+                                    text = info.baseNegative,
+                                    labelColor = Color(0xFFFFB4AB),
+                                )
+                            }
+                        }
+                    }
+                }
+            } else if (!caption.isNullOrBlank()) {
                 Box(
                     modifier = Modifier
-                        .align(Alignment.BottomCenter)
                         .clip(RoundedCornerShape(50))
                         .background(Color.Black.copy(alpha = 0.65f))
                         .padding(horizontal = 14.dp, vertical = 6.dp),
@@ -172,6 +300,26 @@ fun FullscreenImageDialog(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun ExifTagRow(
+    label: String,
+    text: String,
+    labelColor: Color = Color(0xFF93C5FD),
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+            color = labelColor,
+        )
+        Text(
+            text = text,
+            style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+            color = Color.White.copy(alpha = 0.92f),
+        )
     }
 }
 
@@ -246,6 +394,7 @@ fun ImagePresetsScreen(
     isV5Medium: Boolean,
     repository: ImageGenRepository,
     templateRepository: ImageTemplateRepository,
+    artStyle: ArtStyleConfig? = null,
 ) {
     val scope = rememberCoroutineScope()
     val templateState by templateRepository.state.collectAsState()
@@ -316,6 +465,7 @@ fun ImagePresetsScreen(
             progress = progress,
             isV5Medium = isV5Medium,
             repository = repository,
+            artStyle = artStyle,
             onBack = { editingPresetId = null },
         )
         return
@@ -936,6 +1086,7 @@ private fun PresetDetailEditor(
     progress: ImageGenProgress,
     isV5Medium: Boolean,
     repository: ImageGenRepository,
+    artStyle: ArtStyleConfig? = null,
     onBack: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
@@ -1187,7 +1338,7 @@ private fun PresetDetailEditor(
     }
 
     zoomedFile?.let { f ->
-        FullscreenImageDialog(file = f, caption = preset.name, onDismiss = { zoomedFile = null })
+        FullscreenImageDialog(file = f, caption = preset.name, artStyle = artStyle, onDismiss = { zoomedFile = null })
     }
 
     // Same-gender character swap dialog
