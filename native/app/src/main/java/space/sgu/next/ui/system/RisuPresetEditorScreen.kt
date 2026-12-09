@@ -108,6 +108,9 @@ fun RisuPresetEditorScreen(
     // Toggle preview values & magnifier inspector state
     val toggleValues = remember { mutableStateMapOf<String, Int>() }
     var inspectingToggleKey by remember { mutableStateOf<String?>(null) }
+    var showTogglePreview by remember { mutableStateOf(false) }
+    var showFullPreview by remember { mutableStateOf(false) }
+    var showCleanEmptyDialog by remember { mutableStateOf(false) }
 
     val curPreset = preset
 
@@ -116,6 +119,16 @@ fun RisuPresetEditorScreen(
     }
     val allToggleMatches = remember(curPreset) {
         if (curPreset != null) RisuToggleParser.scanAllMatches(curPreset) else emptyList()
+    }
+
+    // Full-screen toggle-evaluated prompt preview
+    if (showFullPreview && curPreset != null) {
+        RisuEvaluatedPromptPreview(
+            preset = curPreset,
+            toggleValues = toggleValues.toMap(),
+            onBack = { showFullPreview = false },
+        )
+        return
     }
 
     // Full-screen toggle inspector (Image 1)
@@ -424,24 +437,66 @@ fun RisuPresetEditorScreen(
             }
 
             item(key = "sec_items") {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(end = 16.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                val toggleSnapshot = toggleValues.toMap()
+                val rawEmptyCount = RisuToggleParser.countEmptyBlocks(curPreset, null)
+                val evalEmptyCount = RisuToggleParser.countEmptyBlocks(curPreset, toggleSnapshot)
+                val badgeCount = if (showTogglePreview) evalEmptyCount else rawEmptyCount
+
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    SectionHeader("프롬프트 템플릿 블록 (${items.size}개)", modifier = Modifier.weight(1f))
-                    OutlinedButton(
-                        onClick = {
-                            val next = items + RisuPresetCodec.newPlainBlock()
-                            preset = RisuPresetCodec.withItems(curPreset, next)
-                            dirty = true
-                            editingTextIndex = next.lastIndex
-                        },
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(end = 16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text("텍스트 블록 추가", color = NamiColors.Ink)
+                        SectionHeader("프롬프트 템플릿 블록 (${items.size}개)", modifier = Modifier.weight(1f))
+                        OutlinedButton(
+                            onClick = {
+                                val next = items + RisuPresetCodec.newPlainBlock()
+                                preset = RisuPresetCodec.withItems(curPreset, next)
+                                dirty = true
+                                editingTextIndex = next.lastIndex
+                            },
+                        ) {
+                            Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("텍스트 블록 추가", color = NamiColors.Ink)
+                        }
+                    }
+                    FlowRow(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 2.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        SelectChip(
+                            label = "토글 반영 프롬 표시",
+                            selected = showTogglePreview,
+                            onClick = { showTogglePreview = !showTogglePreview },
+                        )
+                        OutlinedButton(
+                            onClick = { showFullPreview = true },
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                            modifier = Modifier.height(34.dp),
+                        ) {
+                            Text("전체 프롬 미리보기", style = MaterialTheme.typography.labelMedium, color = NamiColors.Ink)
+                        }
+                        OutlinedButton(
+                            enabled = rawEmptyCount > 0 || evalEmptyCount > 0,
+                            onClick = { showCleanEmptyDialog = true },
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                            modifier = Modifier.height(34.dp),
+                        ) {
+                            Text(
+                                text = if (badgeCount > 0) "비어있는 블록 지우기 ($badgeCount)" else "비어있는 블록 지우기",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = if (badgeCount > 0) NamiColors.Danger else NamiColors.Sub,
+                            )
+                        }
                     }
                 }
             }
@@ -451,62 +506,98 @@ fun RisuPresetEditorScreen(
                 val textKey = RisuPresetCodec.textKey(item)
                 val title = item.string("name").ifBlank { RisuPresetCodec.typeLabel(item) }
                 val roleInfo = item.string("role").takeIf(String::isNotBlank)?.let { " · ${RisuPresetCodec.roleLabel(it)}" }.orEmpty()
-                val lenInfo = textKey?.let { " · ${item.string(it).length}자" }.orEmpty()
+                val rawText = textKey?.let { item.string(it) }.orEmpty()
+                val evalText = if (showTogglePreview && textKey != null) {
+                    RisuToggleParser.evaluateText(rawText, toggleValues.toMap())
+                } else {
+                    rawText
+                }
+                val isEffectivelyEmpty = textKey != null && evalText.isBlank()
+                val lenInfo = when {
+                    textKey == null -> ""
+                    showTogglePreview && isEffectivelyEmpty -> " · 비어있음 (토글 OFF)"
+                    showTogglePreview -> " · ${evalText.length}자 (원본 ${rawText.length}자)"
+                    rawText.isBlank() -> " · 비어있음"
+                    else -> " · ${rawText.length}자"
+                }
 
-                Row(
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp, vertical = 3.dp)
                         .clip(shape)
-                        .background(NamiColors.Card)
+                        .background(if (isEffectivelyEmpty) NamiColors.SurfaceMuted else NamiColors.Card)
                         .border(1.dp, NamiColors.Line, shape)
                         .then(if (textKey != null) Modifier.clickable { editingTextIndex = idx } else Modifier)
                         .padding(start = 14.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    Column(modifier = Modifier.weight(1f).padding(vertical = 4.dp)) {
-                        Text(
-                            text = title,
-                            style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold),
-                            color = NamiColors.Ink,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Text(
-                            text = "${RisuPresetCodec.typeLabel(item)}$roleInfo$lenInfo",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = NamiColors.Sub,
-                        )
-                    }
-                    IconButton(onClick = { retypeTargetIndex = idx }) {
-                        Icon(Icons.Outlined.Tune, contentDescription = "이름·타입 변경", tint = NamiColors.Sub)
-                    }
-                    IconButton(
-                        enabled = idx > 0,
-                        onClick = {
-                            val next = items.toMutableList().apply {
-                                val tmp = this[idx]; this[idx] = this[idx - 1]; this[idx - 1] = tmp
-                            }
-                            preset = RisuPresetCodec.withItems(curPreset, next)
-                            dirty = true
-                        },
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Icon(Icons.Outlined.KeyboardArrowUp, contentDescription = "위로", tint = NamiColors.Sub)
+                        Column(modifier = Modifier.weight(1f).padding(vertical = 4.dp)) {
+                            Text(
+                                text = title,
+                                style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold),
+                                color = if (isEffectivelyEmpty) NamiColors.Sub else NamiColors.Ink,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = "${RisuPresetCodec.typeLabel(item)}$roleInfo$lenInfo",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (isEffectivelyEmpty) NamiColors.Danger.copy(alpha = 0.75f) else NamiColors.Sub,
+                            )
+                        }
+                        IconButton(onClick = { retypeTargetIndex = idx }) {
+                            Icon(Icons.Outlined.Tune, contentDescription = "이름·타입 변경", tint = NamiColors.Sub)
+                        }
+                        IconButton(
+                            enabled = idx > 0,
+                            onClick = {
+                                val next = items.toMutableList().apply {
+                                    val tmp = this[idx]; this[idx] = this[idx - 1]; this[idx - 1] = tmp
+                                }
+                                preset = RisuPresetCodec.withItems(curPreset, next)
+                                dirty = true
+                            },
+                        ) {
+                            Icon(Icons.Outlined.KeyboardArrowUp, contentDescription = "위로", tint = NamiColors.Sub)
+                        }
+                        IconButton(
+                            enabled = idx < items.lastIndex,
+                            onClick = {
+                                val next = items.toMutableList().apply {
+                                    val tmp = this[idx]; this[idx] = this[idx + 1]; this[idx + 1] = tmp
+                                }
+                                preset = RisuPresetCodec.withItems(curPreset, next)
+                                dirty = true
+                            },
+                        ) {
+                            Icon(Icons.Outlined.KeyboardArrowDown, contentDescription = "아래로", tint = NamiColors.Sub)
+                        }
+                        IconButton(onClick = { deleteTargetIndex = idx }) {
+                            Icon(Icons.Outlined.Delete, contentDescription = "삭제", tint = NamiColors.Danger)
+                        }
                     }
-                    IconButton(
-                        enabled = idx < items.lastIndex,
-                        onClick = {
-                            val next = items.toMutableList().apply {
-                                val tmp = this[idx]; this[idx] = this[idx + 1]; this[idx + 1] = tmp
-                            }
-                            preset = RisuPresetCodec.withItems(curPreset, next)
-                            dirty = true
-                        },
-                    ) {
-                        Icon(Icons.Outlined.KeyboardArrowDown, contentDescription = "아래로", tint = NamiColors.Sub)
-                    }
-                    IconButton(onClick = { deleteTargetIndex = idx }) {
-                        Icon(Icons.Outlined.Delete, contentDescription = "삭제", tint = NamiColors.Danger)
+                    if (showTogglePreview && textKey != null && evalText.isNotBlank()) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(end = 10.dp, bottom = 4.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(NamiColors.SurfaceMuted)
+                                .padding(horizontal = 10.dp, vertical = 6.dp),
+                        ) {
+                            Text(
+                                text = evalText,
+                                style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                                color = NamiColors.Ink,
+                                maxLines = 4,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                     }
                 }
             }
@@ -656,6 +747,65 @@ fun RisuPresetEditorScreen(
             },
             dismissButton = {
                 TextButton(onClick = { deleteTargetIndex = null }) { Text("취소", color = NamiColors.Sub) }
+            },
+        )
+    }
+
+    if (showCleanEmptyDialog && curPreset != null) {
+        val snap = toggleValues.toMap()
+        val rawEmpty = RisuToggleParser.countEmptyBlocks(curPreset, null)
+        val evalEmpty = RisuToggleParser.countEmptyBlocks(curPreset, snap)
+        AlertDialog(
+            onDismissRequest = { showCleanEmptyDialog = false },
+            containerColor = NamiColors.Card,
+            title = { Text("비어있는 블록 지우기") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "삭제할 범위를 선택하세요. (챗·로어북·캐시 같은 특수 블록은 유지됩니다)",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = NamiColors.Sub,
+                    )
+                    OutlinedButton(
+                        enabled = rawEmpty > 0,
+                        onClick = {
+                            val (next, removed) = RisuToggleParser.removeEmptyBlocks(curPreset, null)
+                            preset = next
+                            if (removed > 0) {
+                                dirty = true
+                                statusMsg = "본문이 비어있는 블록 ${removed}개를 지웠어요."
+                            }
+                            showCleanEmptyDialog = false
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(
+                            text = "본문이 완전히 빈 블록만 삭제 (${rawEmpty}개)",
+                            color = if (rawEmpty > 0) NamiColors.Ink else NamiColors.Sub,
+                        )
+                    }
+                    OutlinedButton(
+                        enabled = evalEmpty > 0,
+                        onClick = {
+                            val (next, removed) = RisuToggleParser.removeEmptyBlocks(curPreset, snap)
+                            preset = next
+                            if (removed > 0) {
+                                dirty = true
+                                statusMsg = "현재 토글 기준 빈 블록 ${removed}개를 지웠어요."
+                            }
+                            showCleanEmptyDialog = false
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(
+                            text = "현재 토글 반영 시 빈 블록 모두 삭제 (${evalEmpty}개)",
+                            color = if (evalEmpty > 0) NamiColors.Danger else NamiColors.Sub,
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showCleanEmptyDialog = false }) { Text("취소", color = NamiColors.Sub) }
             },
         )
     }
@@ -901,3 +1051,113 @@ private fun RisuToggleInspectorView(
         )
     }
 }
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun RisuEvaluatedPromptPreview(
+    preset: JsonObject,
+    toggleValues: Map<String, Int>,
+    onBack: () -> Unit,
+) {
+    BackHandler(onBack = onBack)
+
+    val items = remember(preset) { RisuPresetCodec.items(preset) }
+    val evaluatedBlocks = remember(preset, toggleValues) {
+        if (items.isNotEmpty()) {
+            items.mapNotNull { item ->
+                val title = item.string("name").ifBlank { RisuPresetCodec.typeLabel(item) }
+                val role = item.string("role").takeIf(String::isNotBlank)?.let { RisuPresetCodec.roleLabel(it) }
+                val textKey = RisuPresetCodec.textKey(item)
+                if (textKey != null) {
+                    val eval = RisuToggleParser.evaluateText(item.string(textKey), toggleValues)
+                    if (eval.isBlank()) null else Triple(title, role ?: RisuPresetCodec.typeLabel(item), eval)
+                } else {
+                    Triple(title, RisuPresetCodec.typeLabel(item), "[${RisuPresetCodec.typeLabel(item)}]")
+                }
+            }
+        } else {
+            listOf("mainPrompt" to "메인 프롬프트", "jailbreak" to "탈옥 프롬프트", "globalNote" to "글로벌 노트")
+                .mapNotNull { (k, label) ->
+                    val eval = RisuToggleParser.evaluateText(preset.string(k), toggleValues)
+                    if (eval.isBlank()) null else Triple(label, k, eval)
+                }
+        }
+    }
+    val totalChars = remember(evaluatedBlocks) { evaluatedBlocks.sumOf { it.third.length } }
+    val estTokens = (totalChars / 3).coerceAtLeast(if (totalChars > 0) 1 else 0)
+
+    Scaffold(
+        containerColor = NamiColors.Bg,
+        topBar = {
+            NamiTopBar(
+                title = "토글 반영 전체 프롬프트",
+                subtitle = "활성 블록 ${evaluatedBlocks.size}개 · ${totalChars}자 · 예상 약 ${estTokens}토큰",
+                onBack = onBack,
+            )
+        },
+    ) { pad ->
+        if (evaluatedBlocks.isEmpty()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(top = pad.calculateTopPadding(), start = 24.dp, end = 24.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = "현재 토글 설정으로 출력되는 프롬프트가 없어요.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = NamiColors.Sub,
+                )
+            }
+        } else {
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(top = pad.calculateTopPadding()),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                itemsIndexed(evaluatedBlocks) { idx, (title, badge, body) ->
+                    val shape = RoundedCornerShape(14.dp)
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(shape)
+                            .background(NamiColors.Card)
+                            .border(1.dp, NamiColors.Line, shape)
+                            .padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Text(
+                                text = "${idx + 1}. $title",
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                color = NamiColors.Ink,
+                                modifier = Modifier.weight(1f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = "$badge · ${body.length}자",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = NamiColors.Sub,
+                            )
+                        }
+                        SelectionContainer {
+                            Text(
+                                text = body,
+                                style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                                color = NamiColors.Ink,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+

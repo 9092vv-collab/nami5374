@@ -315,4 +315,162 @@ object RisuToggleParser {
             return JsonObject(preset + (match.fieldKey to JsonPrimitive(nextText)))
         }
     }
+
+    /**
+     * Evaluates toggle-dependent `{{#if_pure ...}}...{{/if_pure}}`, `{{#if ...}}...{{/if}}`,
+     * and `{{#when::...}}...{{/when}}` blocks in [text] using [toggleValues].
+     * Non-toggle runtime CBS blocks (e.g. `{{char}}`, `{{user}}`) are preserved verbatim.
+     */
+    fun evaluateText(text: String, toggleValues: Map<String, Int>): String {
+        if (text.isEmpty()) return text
+        var cur = text
+        cur = evaluateBlockTag(cur, "{{#if_pure", "{{/if_pure}}", toggleValues)
+        cur = evaluateBlockTag(cur, "{{#if ", "{{/if}}", toggleValues)
+        cur = evaluateWhenBlocks(cur, toggleValues)
+        return cur.replace(Regex("\n{3,}"), "\n\n").trim()
+    }
+
+    private fun evaluateBlockTag(
+        text: String,
+        openTag: String,
+        closeTag: String,
+        toggleValues: Map<String, Int>,
+    ): String {
+        if (!text.contains(openTag)) return text
+        val sb = StringBuilder(text.length)
+        var pos = 0
+        while (pos < text.length) {
+            val start = text.indexOf(openTag, pos)
+            if (start < 0) {
+                sb.append(text, pos, text.length)
+                break
+            }
+            sb.append(text, pos, start)
+            val headerEnd = findClosingDoubleBrace(text, start)
+            if (headerEnd < 0) {
+                sb.append(text, start, text.length)
+                break
+            }
+            val blockEnd = findMatchingCloseTagGeneric(text, headerEnd, openTag, closeTag)
+            if (blockEnd < 0) {
+                sb.append(text, start, headerEnd)
+                pos = headerEnd
+                continue
+            }
+            val condition = text.substring(start + openTag.length, headerEnd - 2).trim()
+            val body = text.substring(headerEnd, blockEnd - closeTag.length)
+            if (TOGGLE_VAR_REGEX.containsMatchIn(condition)) {
+                if (evaluateCondition(condition, toggleValues)) {
+                    sb.append(evaluateBlockTag(body, openTag, closeTag, toggleValues))
+                }
+            } else {
+                // Keep non-toggle conditional intact, but still evaluate any nested toggle blocks inside its body
+                sb.append(text, start, headerEnd)
+                sb.append(evaluateBlockTag(body, openTag, closeTag, toggleValues))
+                sb.append(closeTag)
+            }
+            pos = blockEnd
+        }
+        return sb.toString()
+    }
+
+    private fun evaluateWhenBlocks(text: String, toggleValues: Map<String, Int>): String {
+        val openTag = "{{#when::"
+        val closeTag = "{{/when}}"
+        if (!text.contains(openTag)) return text
+        val sb = StringBuilder(text.length)
+        var pos = 0
+        while (pos < text.length) {
+            val start = text.indexOf(openTag, pos)
+            if (start < 0) {
+                sb.append(text, pos, text.length)
+                break
+            }
+            sb.append(text, pos, start)
+            val headerEnd = findClosingDoubleBrace(text, start)
+            if (headerEnd < 0) {
+                sb.append(text, start, text.length)
+                break
+            }
+            val blockEnd = findMatchingCloseTagGeneric(text, headerEnd, openTag, closeTag)
+            if (blockEnd < 0) {
+                sb.append(text, start, headerEnd)
+                pos = headerEnd
+                continue
+            }
+            val headerBody = text.substring(start + openTag.length, headerEnd - 2).trim()
+            val body = text.substring(headerEnd, blockEnd - closeTag.length)
+            val parts = headerBody.split("::")
+            val evaluated: Boolean? = when {
+                parts.size >= 2 && parts[0].equals("toggle", ignoreCase = true) -> {
+                    val key = parts[1].trim()
+                    val v = toggleValues[key] ?: 0
+                    when {
+                        parts.size >= 4 && parts[2].equals("is", ignoreCase = true) -> v.toString() == parts[3].trim()
+                        parts.size >= 4 && parts[2].equals("isnot", ignoreCase = true) -> v.toString() != parts[3].trim()
+                        else -> v != 0
+                    }
+                }
+                TOGGLE_VAR_REGEX.containsMatchIn(headerBody) -> evaluateCondition(headerBody, toggleValues)
+                else -> null
+            }
+            if (evaluated != null) {
+                if (evaluated) sb.append(evaluateWhenBlocks(body, toggleValues))
+            } else {
+                sb.append(text, start, headerEnd)
+                sb.append(evaluateWhenBlocks(body, toggleValues))
+                sb.append(closeTag)
+            }
+            pos = blockEnd
+        }
+        return sb.toString()
+    }
+
+    private fun findMatchingCloseTagGeneric(
+        text: String,
+        searchFrom: Int,
+        openTag: String,
+        closeTag: String,
+    ): Int {
+        var i = searchFrom
+        var depth = 1
+        while (i < text.length) {
+            val nextOpen = text.indexOf(openTag, i)
+            val nextClose = text.indexOf(closeTag, i)
+            if (nextClose < 0) return -1
+            if (nextOpen in 0 until nextClose) {
+                depth++
+                i = nextOpen + openTag.length
+            } else {
+                depth--
+                i = nextClose + closeTag.length
+                if (depth == 0) return i
+            }
+        }
+        return -1
+    }
+
+    /** Returns true if [item] is a text-bearing template block whose content is blank (raw, or after toggle evaluation). */
+    fun isEmptyBlock(item: JsonObject, toggleValues: Map<String, Int>? = null): Boolean {
+        val key = RisuPresetCodec.textKey(item) ?: return false
+        val raw = item.string(key)
+        if (raw.isBlank()) return true
+        if (toggleValues != null) {
+            return evaluateText(raw, toggleValues).isBlank()
+        }
+        return false
+    }
+
+    fun countEmptyBlocks(preset: JsonObject, toggleValues: Map<String, Int>? = null): Int =
+        RisuPresetCodec.items(preset).count { isEmptyBlock(it, toggleValues) }
+
+    /** Removes all empty text-bearing blocks from `promptTemplate`, returning `(updatedPreset, removedCount)`. */
+    fun removeEmptyBlocks(preset: JsonObject, toggleValues: Map<String, Int>? = null): Pair<JsonObject, Int> {
+        val items = RisuPresetCodec.items(preset)
+        val kept = items.filterNot { isEmptyBlock(it, toggleValues) }
+        val removed = items.size - kept.size
+        if (removed == 0) return preset to 0
+        return RisuPresetCodec.withItems(preset, kept) to removed
+    }
 }
+
