@@ -148,12 +148,21 @@ data class ImagePreset(
     val name: String,
     val imageName: String = name,
     val imageType: String = "asset",
+    val note: String = "",
     val size: ImageSizeSpec? = null,
     val assetPrompt: String = "",
     val assetNegative: String = "",
     val chars: List<ImagePresetSlot> = emptyList(),
     val images: List<ImagePresetImage> = emptyList(),
-)
+) {
+    companion object {
+        const val MAX_NOTE_LENGTH = 80
+        private val WHITESPACE = Regex("\\s+")
+
+        fun sanitizeNote(raw: String): String =
+            raw.replace('\r', ' ').replace('\n', ' ').replace(WHITESPACE, " ").trim().take(MAX_NOTE_LENGTH)
+    }
+}
 
 data class ImageGenDocument(
     val characters: List<ImageCharacter> = emptyList(),

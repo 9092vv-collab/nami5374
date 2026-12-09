@@ -45,7 +45,6 @@ import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.CheckBox
 import androidx.compose.material.icons.outlined.CheckBoxOutlineBlank
 import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.Lock
@@ -86,8 +85,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalClipboardManager
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -147,8 +144,7 @@ fun FullscreenImageDialog(
     val exif by produceState<ImageExifInfo?>(initialValue = null, key1 = exifKey) {
         value = withContext(Dispatchers.IO) { PngExifReader.read(file, artStyle) }
     }
-    val clipboard = LocalClipboardManager.current
-    var copied by remember(exifKey) { mutableStateOf(false) }
+    var showExif by remember(exifKey) { mutableStateOf(false) }
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -192,7 +188,44 @@ fun FullscreenImageDialog(
             }
 
             val info = exif
-            if (info != null) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = {},
+                ),
+            ) {
+                if (!caption.isNullOrBlank()) {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(Color.Black.copy(alpha = 0.65f))
+                            .padding(horizontal = 14.dp, vertical = 6.dp),
+                    ) {
+                        Text(caption, style = MaterialTheme.typography.bodySmall, color = Color.White)
+                    }
+                }
+                if (info != null) {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(if (showExif) Color.White else Color.White.copy(alpha = 0.16f))
+                            .border(1.dp, Color.White.copy(alpha = 0.35f), RoundedCornerShape(50))
+                            .clickable { showExif = !showExif }
+                            .padding(horizontal = 14.dp, vertical = 6.dp),
+                    ) {
+                        Text(
+                            text = if (showExif) "EXIF 숨기기" else "EXIF",
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = if (showExif) Color.Black else Color.White,
+                        )
+                    }
+                }
+            }
+
+            if (showExif && info != null) {
                 val panelShape = RoundedCornerShape(14.dp)
                 Column(
                     modifier = Modifier
@@ -209,52 +242,19 @@ fun FullscreenImageDialog(
                         .padding(horizontal = 14.dp, vertical = 10.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        val metaSummary = buildList {
-                            if (!caption.isNullOrBlank()) add(caption)
-                            info.seed?.let { add("Seed $it") }
-                            info.steps?.let { add("${it} steps") }
-                            info.scale?.let { add("CFG ${if (it % 1.0 == 0.0) it.toInt().toString() else it.toString()}") }
-                        }.joinToString(" · ")
+                    val metaSummary = buildList {
+                        info.seed?.let { add("Seed $it") }
+                        info.steps?.let { add("${it} steps") }
+                        info.scale?.let { add("CFG ${if (it % 1.0 == 0.0) it.toInt().toString() else it.toString()}") }
+                    }.joinToString(" · ")
+                    if (metaSummary.isNotBlank()) {
                         Text(
-                            text = metaSummary.ifBlank { "EXIF 태그 (그림체 제외)" },
+                            text = metaSummary,
                             style = MaterialTheme.typography.labelMedium,
-                            color = Color.White.copy(alpha = 0.85f),
+                            color = Color.White.copy(alpha = 0.78f),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f),
                         )
-                        val copyText = info.toCopyText()
-                        if (copyText.isNotBlank()) {
-                            Row(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(50))
-                                    .background(Color.White.copy(alpha = 0.12f))
-                                    .clickable {
-                                        clipboard.setText(AnnotatedString(copyText))
-                                        copied = true
-                                    }
-                                    .padding(horizontal = 10.dp, vertical = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                            ) {
-                                Icon(
-                                    imageVector = if (copied) Icons.Filled.Check else Icons.Outlined.ContentCopy,
-                                    contentDescription = "태그 복사",
-                                    tint = Color.White,
-                                    modifier = Modifier.size(13.dp),
-                                )
-                                Text(
-                                    text = if (copied) "복사됨" else "복사",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = Color.White,
-                                )
-                            }
-                        }
                     }
 
                     SelectionContainer {
@@ -288,15 +288,6 @@ fun FullscreenImageDialog(
                             }
                         }
                     }
-                }
-            } else if (!caption.isNullOrBlank()) {
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(50))
-                        .background(Color.Black.copy(alpha = 0.65f))
-                        .padding(horizontal = 14.dp, vertical = 6.dp),
-                ) {
-                    Text(caption, style = MaterialTheme.typography.bodySmall, color = Color.White)
                 }
             }
         }
@@ -685,6 +676,7 @@ fun ImagePresetsScreen(
                                     bitmap = bmp,
                                     contentDescription = preset.name,
                                     contentScale = ContentScale.Crop,
+                                    alignment = Alignment.TopCenter,
                                     modifier = Modifier.fillMaxSize(),
                                 )
                             } else {
@@ -735,6 +727,15 @@ fun ImagePresetsScreen(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
+                        if (preset.note.isNotBlank()) {
+                            Text(
+                                text = preset.note,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = NamiColors.Sub,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                     }
                 }
             }
@@ -1106,6 +1107,7 @@ private fun PresetDetailEditor(
         }
     }
 
+    var noteText by remember(preset.id, preset.note) { mutableStateOf(preset.note) }
     var assetPrompt by remember(preset.id, preset.assetPrompt) { mutableStateOf(preset.assetPrompt) }
     var assetNegative by remember(preset.id, preset.assetNegative) { mutableStateOf(preset.assetNegative) }
 
@@ -1261,6 +1263,35 @@ private fun PresetDetailEditor(
             // Shared Asset Prompt & Negative
             item(key = "asset_prompts") {
                 CardPanel {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "장면 참조 (영어 · 생성 미포함)",
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                            color = NamiColors.Ink,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Text(
+                            text = "${noteText.length}/${ImagePreset.MAX_NOTE_LENGTH}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (noteText.length >= ImagePreset.MAX_NOTE_LENGTH) NamiColors.Danger else NamiColors.Sub,
+                        )
+                    }
+                    OutlinedTextField(
+                        value = noteText,
+                        onValueChange = { raw ->
+                            val clean = raw.replace('\r', ' ').replace('\n', ' ').take(ImagePreset.MAX_NOTE_LENGTH)
+                            noteText = clean
+                            scope.launch { repository.updatePresetMeta(characterId, preset.id, note = clean) }
+                        },
+                        placeholder = { Text("Short English scene ref (e.g. shy smile in rain)") },
+                        singleLine = true,
+                        textStyle = MaterialTheme.typography.bodyMedium,
+                        colors = presetFieldColors(),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
                     Text(
                         text = "에셋 프롬프트 (공통 · 그림체 뒤에 붙음)",
                         style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),

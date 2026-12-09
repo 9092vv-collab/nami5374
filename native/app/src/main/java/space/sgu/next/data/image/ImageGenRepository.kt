@@ -511,6 +511,7 @@ class ImageGenRepository(
         name: String,
         assetPrompt: String = "",
         chars: List<ImagePresetSlot> = emptyList(),
+        note: String = "",
     ): String {
         var newId = ""
         mutate(characterId) { doc ->
@@ -518,6 +519,7 @@ class ImageGenRepository(
             val preset = ImagePreset(
                 id = newId,
                 name = name.trim().ifEmpty { "프리셋 ${doc.presets.size + 1}" },
+                note = ImagePreset.sanitizeNote(note),
                 assetPrompt = assetPrompt,
                 chars = chars,
             )
@@ -611,6 +613,7 @@ class ImageGenRepository(
         presetId: String,
         name: String? = null,
         imageType: String? = null,
+        note: String? = null,
         size: ImageSizeSpec? = null,
         assetPrompt: String? = null,
         assetNegative: String? = null,
@@ -622,6 +625,7 @@ class ImageGenRepository(
                     else p.copy(
                         name = name?.trim()?.takeIf(String::isNotEmpty) ?: p.name,
                         imageType = imageType ?: p.imageType,
+                        note = note?.let(ImagePreset::sanitizeNote) ?: p.note,
                         size = size ?: p.size,
                         assetPrompt = assetPrompt ?: p.assetPrompt,
                         assetNegative = assetNegative ?: p.assetNegative,
@@ -955,6 +959,7 @@ class ImageGenRepository(
                     name = po.string("name").ifBlank { "프리셋" },
                     imageName = po.string("imageName").ifBlank { po.string("name") },
                     imageType = po.string("imageType").ifBlank { "asset" },
+                    note = ImagePreset.sanitizeNote(po.string("note")),
                     size = po.obj("size")?.let(::parseSize),
                     assetPrompt = po.string("assetPrompt"),
                     assetNegative = po.string("assetNegative"),
@@ -1000,6 +1005,7 @@ class ImageGenRepository(
                         put("name", p.name)
                         put("imageName", p.imageName)
                         put("imageType", p.imageType)
+                        if (p.note.isNotBlank()) put("note", p.note)
                         p.size?.let { s ->
                             put(
                                 "size",
@@ -1422,6 +1428,7 @@ class ImageGenRepository(
                 name = v.string("name"),
                 assetPrompt = v.string("assetPrompt"),
                 chars = slots,
+                note = v.string("note"),
             )
             "프리셋 추가 ($pid)"
         }
@@ -1473,6 +1480,7 @@ class ImageGenRepository(
                             name = v.stringOrNull("name")?.takeIf(String::isNotBlank) ?: p.name,
                             imageName = v.stringOrNull("imageName") ?: p.imageName,
                             imageType = v.stringOrNull("imageType") ?: p.imageType,
+                            note = v.stringOrNull("note")?.let(ImagePreset::sanitizeNote) ?: p.note,
                             assetPrompt = v.stringOrNull("assetPrompt") ?: p.assetPrompt,
                             assetNegative = v.stringOrNull("assetNegative") ?: p.assetNegative,
                             chars = mergedChars,
@@ -1691,6 +1699,9 @@ class ImageGenRepository(
                                         if (p.imageType.isNotBlank() && p.imageType != "asset") {
                                             put("imageType", p.imageType)
                                         }
+                                        if (p.note.isNotBlank()) {
+                                            put("note", p.note)
+                                        }
                                         p.size?.takeIf { it != ImageSizeSpec.Portrait }?.let {
                                             put("size", encodeSize(it))
                                         }
@@ -1803,6 +1814,7 @@ class ImageGenRepository(
                     name = po.string("name"),
                     imageName = po.string("imageName").ifBlank { po.string("name") },
                     imageType = po.string("imageType").ifBlank { "asset" },
+                    note = ImagePreset.sanitizeNote(po.string("note")),
                     size = po.obj("size")?.let(::parseSize),
                     assetPrompt = po.string("assetPrompt"),
                     assetNegative = po.string("assetNegative"),
@@ -1953,6 +1965,7 @@ class ImageGenRepository(
                         put("name", p.name)
                         put("imageName", p.imageName)
                         put("imageType", p.imageType)
+                        if (p.note.isNotBlank()) put("note", p.note)
                         p.size?.let { put("size", encodeSize(it)) }
                         put("assetPrompt", p.assetPrompt)
                         put("assetNegative", p.assetNegative)
