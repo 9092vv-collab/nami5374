@@ -438,6 +438,7 @@ object PromptAssembler {
                                 field = spec.id,
                                 hideNegative = input.hideImageNegative,
                                 includeAvailableCharacters = !(spec.id == "genTemplate" && showGenChars),
+                                compactViewOnly = (spec.id == "genTemplate" && spec.id !in input.editFields),
                             )
                         } else {
                             CardWorkshopBridge.serializeField(input.card, spec.id)

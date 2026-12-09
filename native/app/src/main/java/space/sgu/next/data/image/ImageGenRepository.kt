@@ -1877,7 +1877,16 @@ class ImageGenRepository(
             field: String,
             hideNegative: Boolean = false,
             includeAvailableCharacters: Boolean = true,
+            compactViewOnly: Boolean = false,
         ): String {
+            if (field == "genTemplate" && compactViewOnly) {
+                if (doc.presets.isEmpty()) return "[]"
+                return doc.presets.joinToString("\n") { p ->
+                    val assetName = p.imageName.trim().ifBlank { p.name.trim() }.ifBlank { p.id }
+                    val notePart = p.note.trim().takeIf(String::isNotBlank)?.let { ": $it" }.orEmpty()
+                    "- $assetName$notePart"
+                }
+            }
             val payload: JsonElement = when (field) {
                 "genCharacters" -> buildJsonObject {
                     put(
