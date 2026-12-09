@@ -82,17 +82,21 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonArray
@@ -1108,33 +1112,73 @@ private fun PresetDetailEditor(
         }
     }
 
-    var noteText by remember(preset.id) { mutableStateOf(preset.note) }
+    var noteField by remember(preset.id) { mutableStateOf(TextFieldValue(preset.note)) }
     var lastSyncedNote by remember(preset.id) { mutableStateOf(preset.note) }
-    var inFlightNotes by remember(preset.id) { mutableStateOf(0) }
     LaunchedEffect(preset.id, preset.note) {
-        if (inFlightNotes == 0 && preset.note != lastSyncedNote) {
-            noteText = preset.note
+        if (preset.note != lastSyncedNote && noteField.composition == null) {
+            noteField = TextFieldValue(preset.note, TextRange(preset.note.length))
             lastSyncedNote = preset.note
         }
     }
+    LaunchedEffect(preset.id, noteField.text, noteField.composition) {
+        if (noteField.composition != null) return@LaunchedEffect
+        val sanitized = ImagePreset.sanitizeNote(noteField.text)
+        if (sanitized == lastSyncedNote) return@LaunchedEffect
+        delay(400)
+        lastSyncedNote = sanitized
+        repository.updatePresetMeta(characterId, preset.id, note = sanitized)
+    }
 
-    var assetPrompt by remember(preset.id) { mutableStateOf(preset.assetPrompt) }
+    var assetPromptField by remember(preset.id) { mutableStateOf(TextFieldValue(preset.assetPrompt)) }
     var lastSyncedAssetPrompt by remember(preset.id) { mutableStateOf(preset.assetPrompt) }
-    var inFlightAssetPrompt by remember(preset.id) { mutableStateOf(0) }
     LaunchedEffect(preset.id, preset.assetPrompt) {
-        if (inFlightAssetPrompt == 0 && preset.assetPrompt != lastSyncedAssetPrompt) {
-            assetPrompt = preset.assetPrompt
+        if (preset.assetPrompt != lastSyncedAssetPrompt && assetPromptField.composition == null) {
+            assetPromptField = TextFieldValue(preset.assetPrompt, TextRange(preset.assetPrompt.length))
             lastSyncedAssetPrompt = preset.assetPrompt
         }
     }
+    LaunchedEffect(preset.id, assetPromptField.text, assetPromptField.composition) {
+        if (assetPromptField.composition != null) return@LaunchedEffect
+        val cur = assetPromptField.text
+        if (cur == lastSyncedAssetPrompt) return@LaunchedEffect
+        delay(350)
+        lastSyncedAssetPrompt = cur
+        repository.updatePresetMeta(characterId, preset.id, assetPrompt = cur)
+    }
 
-    var assetNegative by remember(preset.id) { mutableStateOf(preset.assetNegative) }
+    var assetNegativeField by remember(preset.id) { mutableStateOf(TextFieldValue(preset.assetNegative)) }
     var lastSyncedAssetNegative by remember(preset.id) { mutableStateOf(preset.assetNegative) }
-    var inFlightAssetNegative by remember(preset.id) { mutableStateOf(0) }
     LaunchedEffect(preset.id, preset.assetNegative) {
-        if (inFlightAssetNegative == 0 && preset.assetNegative != lastSyncedAssetNegative) {
-            assetNegative = preset.assetNegative
+        if (preset.assetNegative != lastSyncedAssetNegative && assetNegativeField.composition == null) {
+            assetNegativeField = TextFieldValue(preset.assetNegative, TextRange(preset.assetNegative.length))
             lastSyncedAssetNegative = preset.assetNegative
+        }
+    }
+    LaunchedEffect(preset.id, assetNegativeField.text, assetNegativeField.composition) {
+        if (assetNegativeField.composition != null) return@LaunchedEffect
+        val cur = assetNegativeField.text
+        if (cur == lastSyncedAssetNegative) return@LaunchedEffect
+        delay(350)
+        lastSyncedAssetNegative = cur
+        repository.updatePresetMeta(characterId, preset.id, assetNegative = cur)
+    }
+
+    suspend fun flushAllPending() {
+        val cleanNote = ImagePreset.sanitizeNote(noteField.text)
+        val noteDiff = if (cleanNote != lastSyncedNote) cleanNote else null
+        val promptDiff = if (assetPromptField.text != lastSyncedAssetPrompt) assetPromptField.text else null
+        val negDiff = if (assetNegativeField.text != lastSyncedAssetNegative) assetNegativeField.text else null
+        if (noteDiff != null || promptDiff != null || negDiff != null) {
+            if (noteDiff != null) lastSyncedNote = noteDiff
+            if (promptDiff != null) lastSyncedAssetPrompt = promptDiff
+            if (negDiff != null) lastSyncedAssetNegative = negDiff
+            repository.updatePresetMeta(
+                characterId = characterId,
+                presetId = preset.id,
+                note = noteDiff,
+                assetPrompt = promptDiff,
+                assetNegative = negDiff,
+            )
         }
     }
 
@@ -1147,7 +1191,7 @@ private fun PresetDetailEditor(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            IconButton(onClick = onBack) {
+            IconButton(onClick = { scope.launch { flushAllPending(); onBack() } }) {
                 Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "프리셋 목록으로", tint = NamiColors.Ink)
             }
             Column(
@@ -1301,26 +1345,28 @@ private fun PresetDetailEditor(
                             modifier = Modifier.weight(1f),
                         )
                         Text(
-                            text = "${noteText.length}/${ImagePreset.MAX_NOTE_LENGTH}",
+                            text = "${noteField.text.length}/${ImagePreset.MAX_NOTE_LENGTH}",
                             style = MaterialTheme.typography.labelSmall,
-                            color = if (noteText.length >= ImagePreset.MAX_NOTE_LENGTH) NamiColors.Danger else NamiColors.Sub,
+                            color = if (noteField.text.length >= ImagePreset.MAX_NOTE_LENGTH) NamiColors.Danger else NamiColors.Sub,
                         )
                     }
                     OutlinedTextField(
-                        value = noteText,
-                        onValueChange = { raw ->
-                            val clean = raw.replace('\r', ' ').replace('\n', ' ').take(ImagePreset.MAX_NOTE_LENGTH)
-                            noteText = clean
-                            val sanitized = ImagePreset.sanitizeNote(clean)
-                            if (sanitized != lastSyncedNote) {
-                                lastSyncedNote = sanitized
-                                inFlightNotes++
-                                scope.launch {
-                                    try {
-                                        repository.updatePresetMeta(characterId, preset.id, note = sanitized)
-                                    } finally {
-                                        inFlightNotes = (inFlightNotes - 1).coerceAtLeast(0)
-                                    }
+                        value = noteField,
+                        onValueChange = { next ->
+                            noteField = if (next.composition != null) {
+                                next
+                            } else {
+                                val clean = next.text.replace('\r', ' ').replace('\n', ' ').take(ImagePreset.MAX_NOTE_LENGTH)
+                                if (clean == next.text) {
+                                    next
+                                } else {
+                                    next.copy(
+                                        text = clean,
+                                        selection = TextRange(
+                                            next.selection.start.coerceAtMost(clean.length),
+                                            next.selection.end.coerceAtMost(clean.length),
+                                        ),
+                                    )
                                 }
                             }
                         },
@@ -1328,7 +1374,13 @@ private fun PresetDetailEditor(
                         singleLine = true,
                         textStyle = MaterialTheme.typography.bodyMedium,
                         colors = presetFieldColors(),
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .onFocusChanged { state ->
+                                if (!state.isFocused) {
+                                    scope.launch { flushAllPending() }
+                                }
+                            },
                     )
                     Text(
                         text = "에셋 프롬프트 (공통 · 그림체 뒤에 붙음)",
@@ -1336,24 +1388,19 @@ private fun PresetDetailEditor(
                         color = NamiColors.Ink,
                     )
                     OutlinedTextField(
-                        value = assetPrompt,
-                        onValueChange = {
-                            assetPrompt = it
-                            lastSyncedAssetPrompt = it
-                            inFlightAssetPrompt++
-                            scope.launch {
-                                try {
-                                    repository.updatePresetMeta(characterId, preset.id, assetPrompt = it)
-                                } finally {
-                                    inFlightAssetPrompt = (inFlightAssetPrompt - 1).coerceAtLeast(0)
-                                }
-                            }
-                        },
+                        value = assetPromptField,
+                        onValueChange = { assetPromptField = it },
                         placeholder = { Text("배경, 구도, 공통 분위기 태그") },
                         minLines = 2,
                         textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
                         colors = presetFieldColors(),
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .onFocusChanged { state ->
+                                if (!state.isFocused) {
+                                    scope.launch { flushAllPending() }
+                                }
+                            },
                     )
                     Text(
                         text = if (isV5Medium) "에셋 네거티브 (V5M 모델에서는 미적용)" else "에셋 네거티브",
@@ -1361,25 +1408,20 @@ private fun PresetDetailEditor(
                         color = NamiColors.Sub,
                     )
                     OutlinedTextField(
-                        value = assetNegative,
-                        onValueChange = {
-                            assetNegative = it
-                            lastSyncedAssetNegative = it
-                            inFlightAssetNegative++
-                            scope.launch {
-                                try {
-                                    repository.updatePresetMeta(characterId, preset.id, assetNegative = it)
-                                } finally {
-                                    inFlightAssetNegative = (inFlightAssetNegative - 1).coerceAtLeast(0)
-                                }
-                            }
-                        },
+                        value = assetNegativeField,
+                        onValueChange = { assetNegativeField = it },
                         enabled = !isV5Medium,
                         placeholder = { Text("공통 제외 태그") },
                         minLines = 2,
                         textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
                         colors = presetFieldColors(),
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .onFocusChanged { state ->
+                                if (!state.isFocused) {
+                                    scope.launch { flushAllPending() }
+                                }
+                            },
                     )
                 }
             }
@@ -1411,7 +1453,12 @@ private fun PresetDetailEditor(
             }
             Button(
                 enabled = !progress.running,
-                onClick = { repository.generatePresetsQueue(characterId, listOf(preset.id)) },
+                onClick = {
+                    scope.launch {
+                        flushAllPending()
+                        repository.generatePresetsQueue(characterId, listOf(preset.id))
+                    }
+                },
                 colors = ButtonDefaults.buttonColors(containerColor = NamiColors.Ink, contentColor = NamiColors.Card),
                 modifier = Modifier.weight(1f),
             ) {
