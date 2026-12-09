@@ -254,7 +254,10 @@ fun main() {
         val fallbackIcon = rememberVectorPainter(Icons.Filled.AutoAwesome)
         val appIcon = androidx.compose.runtime.remember {
             runCatching {
-                val bytes = DesktopApp::class.java.getResourceAsStream("/app_icon.png")?.use { it.readBytes() }
+                val bytes = (
+                    DesktopApp::class.java.getResourceAsStream("/icon/app_icon.png")
+                        ?: DesktopApp::class.java.getResourceAsStream("/app_icon.png")
+                    )?.use { it.readBytes() }
                 if (bytes != null) {
                     val img = org.jetbrains.skia.Image.makeFromEncoded(bytes)
                     androidx.compose.ui.graphics.painter.BitmapPainter(img.toComposeImageBitmap())
