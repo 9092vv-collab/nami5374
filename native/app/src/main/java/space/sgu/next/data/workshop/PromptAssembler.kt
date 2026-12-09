@@ -622,13 +622,13 @@ object PromptAssembler {
             when (f.id) {
                 "genCharacters" -> {
                     val negHint = if (hideImageNegative) "" else ", negative?:{\"배제 태그\":\"...\"}"
-                    lines.add("- ${f.id} ($lbl): add {name, gender:\"girl\"|\"boy\", outfit?, blocks?:{\"경로\":\"태그\"}} | patch(id) {name?, outfit?, blocks?:{\"경로\":\"태그\"}$negHint} (AI cannot delete)")
+                    lines.add("- ${f.id} ($lbl): op \"add\" value:{name, gender:\"girl\"|\"boy\", outfit?, blocks?:{\"경로\":\"태그\"}} | op \"patch\" id:\"c...\" value:{name?, outfit?, blocks?:{\"경로\":\"태그\"}$negHint} (AI cannot delete)")
                 }
                 "genTemplate" -> {
-                    lines.add("- ${f.id} ($lbl): add {name, assetPrompt, chars:[{gender, characterId, blocks:[\"경로\"], prompt, pos?:\"col,row\"}]} | patch(id) partial (chars merge by slotId; no delete)")
+                    lines.add("- ${f.id} ($lbl): op \"add\" value:{name, assetPrompt, chars:[{gender, characterId, blocks:[\"경로\"], prompt, pos?:\"col,row\"}]} | op \"patch\" id:\"p...\" value:{...} (chars merge by slotId; no delete)")
                 }
                 "genFree" -> {
-                    lines.add("- ${f.id} ($lbl): patch(id) {freePrompt?, activeBlocks?:[\"경로\"]}")
+                    lines.add("- ${f.id} ($lbl): op \"patch\" id:\"c...\" value:{freePrompt?, activeBlocks?:[\"경로\"]}")
                 }
                 else -> {
                     val ops = when (f.kind) {

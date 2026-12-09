@@ -460,7 +460,11 @@ class PromptPresetRepository(
                 val idAttr = attrs["id"]?.takeIf(String::isNotBlank)
                 val body = m.groupValues[2].trim('\r', '\n')
                 if (field.isNotEmpty()) {
-                    val obj = if (op == "patch") {
+                    val hasOldNew = oldTagRegex.containsMatchIn(body) || newTagRegex.containsMatchIn(body)
+                    val parsedJson: kotlinx.serialization.json.JsonElement? = if (!hasOldNew && (body.startsWith("{") || body.startsWith("["))) {
+                        JsonCodec.parseObjectOrNull(body) ?: JsonCodec.parseArrayOrNull(body)
+                    } else null
+                    val obj = if (op == "patch" && hasOldNew) {
                         val oldText = oldTagRegex.find(body)?.groupValues?.get(1)?.trim('\r', '\n') ?: ""
                         val newText = newTagRegex.find(body)?.groupValues?.get(1)?.trim('\r', '\n') ?: ""
                         buildJsonObject {
@@ -469,6 +473,13 @@ class PromptPresetRepository(
                             idAttr?.let { put("id", it) }
                             put("old", oldText)
                             put("new", newText)
+                        }
+                    } else if (parsedJson != null) {
+                        buildJsonObject {
+                            put("field", field)
+                            put("op", op)
+                            idAttr?.let { put("id", it) }
+                            put("value", parsedJson)
                         }
                     } else {
                         buildJsonObject {

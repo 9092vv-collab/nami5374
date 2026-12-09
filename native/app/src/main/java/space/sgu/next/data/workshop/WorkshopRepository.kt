@@ -591,12 +591,21 @@ class WorkshopRepository(
             val spec = WorkshopFields.byId[field] ?: continue
 
             if (spec.kind == "gen") {
+                val payload: JsonObject = (obj["value"] as? JsonObject)
+                    ?: (obj["patch"] as? JsonObject)
+                    ?: (obj["data"] as? JsonObject)
+                    ?: JsonObject(obj.filterKeys { it !in setOf("field", "op", "id", "targetId") })
+                val targetId = obj.stringOrNull("id")
+                    ?: obj.stringOrNull("targetId")
+                    ?: obj.stringOrNull("characterId")
+                    ?: payload.stringOrNull("id")
+                    ?: payload.stringOrNull("characterId")
                 val res = imageGenRepository.applyAiEdit(
                     characterId = characterId,
                     field = field,
                     op = op,
-                    targetId = obj.stringOrNull("id"),
-                    value = obj["value"] as? JsonObject,
+                    targetId = targetId,
+                    value = payload,
                 )
                 res.onSuccess { summary ->
                     applied.add(WorkshopAppliedEdit(field = field, op = op, summary = summary))
