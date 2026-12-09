@@ -33,6 +33,8 @@ data class VertexChatResult(
     val reasoning: String?,
     val inputTokens: Int?,
     val outputTokens: Int?,
+    val cachedTokens: Int? = null,
+    val thoughtTokens: Int? = null,
     val finishReason: String?,
 )
 
@@ -224,6 +226,8 @@ class VertexChatClient(
             val thoughtOut = StringBuilder()
             var inTokens: Int? = null
             var outTokens: Int? = null
+            var cachedTokens: Int? = null
+            var thoughtTokens: Int? = null
             var finishReason: String? = null
 
             BufferedReader(InputStreamReader(conn.inputStream, Charsets.UTF_8)).use { reader ->
@@ -259,6 +263,8 @@ class VertexChatClient(
                         chunk.obj("usageMetadata")?.let { u ->
                             (u["promptTokenCount"] as? JsonPrimitive)?.intOrNull?.let { inTokens = it }
                             (u["candidatesTokenCount"] as? JsonPrimitive)?.intOrNull?.let { outTokens = it }
+                            (u["cachedContentTokenCount"] as? JsonPrimitive)?.intOrNull?.let { cachedTokens = it }
+                            (u["thoughtsTokenCount"] as? JsonPrimitive)?.intOrNull?.let { thoughtTokens = it }
                         }
                     }
                 }
@@ -269,6 +275,8 @@ class VertexChatClient(
                 reasoning = thoughtOut.toString().ifBlank { null },
                 inputTokens = inTokens,
                 outputTokens = outTokens,
+                cachedTokens = cachedTokens,
+                thoughtTokens = thoughtTokens,
                 finishReason = finishReason,
             )
         } finally {
@@ -296,6 +304,8 @@ class VertexChatClient(
             reasoning = thought.toString().ifBlank { null },
             inputTokens = (usage?.get("promptTokenCount") as? JsonPrimitive)?.intOrNull,
             outputTokens = (usage?.get("candidatesTokenCount") as? JsonPrimitive)?.intOrNull,
+            cachedTokens = (usage?.get("cachedContentTokenCount") as? JsonPrimitive)?.intOrNull,
+            thoughtTokens = (usage?.get("thoughtsTokenCount") as? JsonPrimitive)?.intOrNull,
             finishReason = cand?.stringOrNull("finishReason"),
         )
     }

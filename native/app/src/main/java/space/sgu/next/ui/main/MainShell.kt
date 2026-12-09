@@ -74,6 +74,7 @@ private sealed interface AppRoute {
     data object ArtStyle : AppRoute
     data object References : AppRoute
     data object RequestLogs : AppRoute
+    data object VertexCredit : AppRoute
     data object BackgroundWork : AppRoute
     data object DriveBackup : AppRoute
     data object Processors : AppRoute
@@ -177,6 +178,14 @@ fun MainShell(container: AppContainer) {
             )
             return
         }
+        is AppRoute.VertexCredit -> {
+            space.sgu.next.ui.settings.VertexCreditScreen(
+                billingRepository = container.vertexBillingRepository,
+                apiRepository = container.apiRepository,
+                onBack = ::pop,
+            )
+            return
+        }
         is AppRoute.BackgroundWork -> {
             BackgroundWorkScreen(
                 repository = container.backgroundWorkRepository,
@@ -271,12 +280,14 @@ fun MainShell(container: AppContainer) {
                 apiRepository = container.apiRepository,
                 backgroundWorkRepository = container.backgroundWorkRepository,
                 requestLogRepository = container.requestLogRepository,
+                vertexBillingRepository = container.vertexBillingRepository,
                 secretVault = container.secretVault,
                 googleDriveService = container.googleDriveService,
                 onOpenProcessors = { push(AppRoute.Processors) },
                 onOpenProviders = { push(AppRoute.Providers) },
                 onOpenModels = { push(AppRoute.Models) },
                 onOpenRequestLogs = { push(AppRoute.RequestLogs) },
+                onOpenVertexCredit = { push(AppRoute.VertexCredit) },
                 onOpenBackgroundWork = { push(AppRoute.BackgroundWork) },
                 onOpenDriveBackup = { push(AppRoute.DriveBackup) },
             )

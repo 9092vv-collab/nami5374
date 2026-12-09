@@ -14,6 +14,7 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.put
 import space.sgu.next.core.storage.AtomicFileStore
@@ -63,6 +64,7 @@ class WorkshopRepository(
     private val vertexChatClient: VertexChatClient,
     private val scope: CoroutineScope,
     private val requestLogRepository: RequestLogRepository? = null,
+    private val vertexBillingRepository: VertexBillingRepository? = null,
 ) {
     private val sessionFlows = ConcurrentHashMap<String, MutableStateFlow<WorkshopSession>>()
     private val liveFlows = ConcurrentHashMap<String, MutableStateFlow<WorkshopLiveState>>()
@@ -323,6 +325,25 @@ class WorkshopRepository(
                 val parsed = PromptPresetRepository.parseMainOutput(chatResult.text, effectivePrefill)
                 val appliedEdits = applyParsedEdits(characterId, session.editFields, parsed.editsJson)
 
+                val turnCostUsd = vertexBillingRepository?.recordUsage(
+                    modelId = usedModel.modelId,
+                    modelLabel = usedModel.name,
+                    inputTokens = chatResult.inputTokens,
+                    cachedTokens = chatResult.cachedTokens,
+                    outputTokens = chatResult.outputTokens,
+                    thoughtTokens = chatResult.thoughtTokens,
+                ) ?: if (chatResult.inputTokens != null || chatResult.outputTokens != null) {
+                    VertexPricing.computeCostUsd(
+                        modelId = usedModel.modelId,
+                        inputTokens = chatResult.inputTokens ?: 0,
+                        cachedTokens = chatResult.cachedTokens ?: 0,
+                        outputTokens = chatResult.outputTokens ?: 0,
+                        thoughtTokens = chatResult.thoughtTokens ?: 0,
+                    )
+                } else {
+                    null
+                }
+
                 val nextTurn = WorkshopTurn(
                     id = replaceTurnId ?: CardFields.shortId("t", session.turns.map { it.id }),
                     command = command,
@@ -332,6 +353,9 @@ class WorkshopRepository(
                     modelName = usedModel.name,
                     inputTokens = chatResult.inputTokens,
                     outputTokens = chatResult.outputTokens,
+                    cachedTokens = chatResult.cachedTokens,
+                    thoughtTokens = chatResult.thoughtTokens,
+                    costUsd = turnCostUsd,
                     elapsedMs = System.currentTimeMillis() - startedAt,
                     createdAt = System.currentTimeMillis(),
                     imageCount = images.size,
@@ -709,6 +733,9 @@ class WorkshopRepository(
                 modelName = to.string("modelName"),
                 inputTokens = (to["inputTokens"] as? JsonPrimitive)?.intOrNull,
                 outputTokens = (to["outputTokens"] as? JsonPrimitive)?.intOrNull,
+                cachedTokens = (to["cachedTokens"] as? JsonPrimitive)?.intOrNull,
+                thoughtTokens = (to["thoughtTokens"] as? JsonPrimitive)?.intOrNull,
+                costUsd = (to["costUsd"] as? JsonPrimitive)?.doubleOrNull,
                 elapsedMs = to.longOrNull("elapsedMs") ?: 0L,
                 createdAt = to.longOrNull("createdAt") ?: 0L,
                 imageCount = (to["imageCount"] as? JsonPrimitive)?.intOrNull ?: 0,
@@ -747,6 +774,9 @@ class WorkshopRepository(
                     if (t.modelName.isNotBlank()) put("modelName", t.modelName)
                     t.inputTokens?.let { put("inputTokens", it) }
                     t.outputTokens?.let { put("outputTokens", it) }
+                    t.cachedTokens?.let { put("cachedTokens", it) }
+                    t.thoughtTokens?.let { put("thoughtTokens", it) }
+                    t.costUsd?.let { put("costUsd", it) }
                     if (t.elapsedMs > 0L) put("elapsedMs", t.elapsedMs)
                     if (t.imageCount > 0) put("imageCount", t.imageCount)
                     put("createdAt", t.createdAt)

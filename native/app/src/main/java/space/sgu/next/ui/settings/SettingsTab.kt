@@ -53,12 +53,14 @@ fun SettingsTab(
     apiRepository: ApiRepository,
     backgroundWorkRepository: BackgroundWorkRepository,
     requestLogRepository: space.sgu.next.data.workshop.RequestLogRepository,
+    vertexBillingRepository: space.sgu.next.data.workshop.VertexBillingRepository,
     secretVault: SecretVault,
     googleDriveService: GoogleDriveService,
     onOpenProcessors: () -> Unit,
     onOpenProviders: () -> Unit,
     onOpenModels: () -> Unit,
     onOpenRequestLogs: () -> Unit,
+    onOpenVertexCredit: () -> Unit,
     onOpenBackgroundWork: () -> Unit,
     onOpenDriveBackup: () -> Unit,
 ) {
@@ -69,6 +71,7 @@ fun SettingsTab(
     val bgSettings by backgroundWorkRepository.settings.collectAsState()
     val activeJobs by backgroundWorkRepository.activeJobs.collectAsState()
     val requestLogs by requestLogRepository.entries.collectAsState()
+    val vertexBilling by vertexBillingRepository.state.collectAsState()
     val driveState by googleDriveService.state.collectAsState()
     val secretCount by produceState<Int?>(initialValue = null, key1 = secretVault, key2 = settings) {
         value = secretVault.count()
@@ -79,6 +82,16 @@ fun SettingsTab(
         "없음 · 눌러서 추가 (Vertex AI · NovelAI)"
     } else {
         "${api.providers.size}개 · " + api.providers.joinToString(", ") { it.name }
+    }
+    val creditSubtitle = buildString {
+        append("남은 크레딧 ")
+        append(space.sgu.next.data.workshop.VertexPricing.formatUsd(vertexBilling.remainingUsd))
+        append(" / ")
+        append(space.sgu.next.data.workshop.VertexPricing.formatUsd(vertexBilling.creditBudgetUsd))
+        append(" (사용 ")
+        append(space.sgu.next.data.workshop.VertexPricing.formatUsd(vertexBilling.usedUsd))
+        append(" · ")
+        append("${vertexBilling.requestCount}회)")
     }
 
     val bgSubtitle = buildString {
@@ -114,7 +127,7 @@ fun SettingsTab(
             item(key = "row_processors") {
                 GroupedCardRow(
                     index = 0,
-                    total = 4,
+                    total = 5,
                     title = "프로세서 배정",
                     subtitle = "메인 $mainModelName",
                     icon = Icons.Outlined.Tune,
@@ -124,7 +137,7 @@ fun SettingsTab(
             item(key = "row_providers") {
                 GroupedCardRow(
                     index = 1,
-                    total = 4,
+                    total = 5,
                     title = "프로바이더",
                     subtitle = providerSummary,
                     icon = Icons.Outlined.Key,
@@ -134,17 +147,27 @@ fun SettingsTab(
             item(key = "row_models") {
                 GroupedCardRow(
                     index = 2,
-                    total = 4,
+                    total = 5,
                     title = "모델",
                     subtitle = "등록된 모델 ${api.models.size}개",
                     icon = Icons.Outlined.Memory,
                     onClick = onOpenModels,
                 )
             }
-            item(key = "row_request_logs") {
+            item(key = "row_vertex_credit") {
                 GroupedCardRow(
                     index = 3,
-                    total = 4,
+                    total = 5,
+                    title = "Vertex AI 크레딧",
+                    subtitle = creditSubtitle,
+                    icon = Icons.Outlined.Cloud,
+                    onClick = onOpenVertexCredit,
+                )
+            }
+            item(key = "row_request_logs") {
+                GroupedCardRow(
+                    index = 4,
+                    total = 5,
                     title = "요청 기록",
                     subtitle = "최근 AI 요청 전체 · 응답 로그 (${requestLogs.size}건)",
                     icon = Icons.Outlined.CollectionsBookmark,

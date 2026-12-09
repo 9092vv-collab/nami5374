@@ -80,6 +80,11 @@ class AppContainer(
     val apiConnectionClient: ApiConnectionClient = ApiConnectionClient(secretVault)
     val vertexChatClient: space.sgu.next.data.workshop.VertexChatClient =
         space.sgu.next.data.workshop.VertexChatClient(apiConnectionClient)
+    val vertexBillingRepository: space.sgu.next.data.workshop.VertexBillingRepository =
+        space.sgu.next.data.workshop.VertexBillingRepository(
+            settingsRepository = settingsRepository,
+            scope = appScope,
+        )
     val workshopRepository: space.sgu.next.data.workshop.WorkshopRepository =
         space.sgu.next.data.workshop.WorkshopRepository(
             charactersRoot = File(filesDir, "characters"),
@@ -95,6 +100,7 @@ class AppContainer(
             vertexChatClient = vertexChatClient,
             scope = appScope,
             requestLogRepository = requestLogRepository,
+            vertexBillingRepository = vertexBillingRepository,
         )
     val backupRepository: BackupRepository = BackupRepository(
         filesDir = filesDir,

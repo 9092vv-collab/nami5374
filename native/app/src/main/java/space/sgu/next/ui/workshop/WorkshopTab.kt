@@ -269,6 +269,19 @@ fun WorkshopTab(
                         }
                     },
                 )
+                val sessionCostUsd = remember(session.turns) { session.turns.sumOf { it.costUsd ?: 0.0 } }
+                val sessionInTok = remember(session.turns) { session.turns.sumOf { (it.inputTokens ?: 0).toLong() } }
+                val sessionOutTok = remember(session.turns) { session.turns.sumOf { ((it.outputTokens ?: 0) + (it.thoughtTokens ?: 0)).toLong() } }
+                AgHeaderPill(
+                    text = "세션 ${space.sgu.next.data.workshop.VertexPricing.formatUsd(sessionCostUsd)}",
+                    highlighted = sessionCostUsd > 0.0,
+                    onClick = {
+                        val inFmt = space.sgu.next.data.workshop.VertexPricing.formatTokens(sessionInTok)
+                        val outFmt = space.sgu.next.data.workshop.VertexPricing.formatTokens(sessionOutTok)
+                        val costFmt = space.sgu.next.data.workshop.VertexPricing.formatUsd(sessionCostUsd)
+                        previewText = "현재 세션 사용량 (${session.turns.size}턴)\n• 입력 토큰: $inFmt\n• 출력(+사고) 토큰: $outFmt\n• 예상 금액: $costFmt"
+                    },
+                )
                 if (session.turns.isNotEmpty() && !live.running) {
                     AgHeaderPill(
                         text = "대화 비우기",
@@ -991,7 +1004,20 @@ private fun AntigravityTurnBlock(
             val canUndo = turn.edits.any { !it.rejected && it.beforeCardSnapshot != null }
             val metaParts = buildList {
                 if (turn.inputTokens != null || turn.outputTokens != null) {
-                    add("토큰 ${turn.inputTokens ?: "-"} / ${turn.outputTokens ?: "-"}")
+                    val inStr = buildString {
+                        append("입력 ")
+                        append(turn.inputTokens?.let { space.sgu.next.data.workshop.VertexPricing.formatTokens(it.toLong()) } ?: "-")
+                        val c = turn.cachedTokens ?: 0
+                        if (c > 0) append("(캐시 ${space.sgu.next.data.workshop.VertexPricing.formatTokens(c.toLong())})")
+                    }
+                    val outStr = buildString {
+                        append("출력 ")
+                        append(turn.outputTokens?.let { space.sgu.next.data.workshop.VertexPricing.formatTokens(it.toLong()) } ?: "-")
+                        val th = turn.thoughtTokens ?: 0
+                        if (th > 0) append("+사고 ${space.sgu.next.data.workshop.VertexPricing.formatTokens(th.toLong())}")
+                    }
+                    val costStr = turn.costUsd?.let { " / ${space.sgu.next.data.workshop.VertexPricing.formatUsd(it)}" }.orEmpty()
+                    add("$inStr / $outStr$costStr")
                 }
                 if (turn.elapsedMs > 0L) {
                     add("%.1fs".format(turn.elapsedMs / 1000.0))
