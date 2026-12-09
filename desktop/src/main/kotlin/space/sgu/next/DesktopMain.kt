@@ -22,6 +22,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -250,6 +251,16 @@ fun main() {
     application {
         val state = rememberWindowState(width = 1280.dp, height = 860.dp)
         val trayState = androidx.compose.ui.window.rememberTrayState()
+        val fallbackIcon = rememberVectorPainter(Icons.Filled.AutoAwesome)
+        val appIcon = androidx.compose.runtime.remember {
+            runCatching {
+                val bytes = DesktopApp::class.java.getResourceAsStream("/app_icon.png")?.use { it.readBytes() }
+                if (bytes != null) {
+                    val img = org.jetbrains.skia.Image.makeFromEncoded(bytes)
+                    androidx.compose.ui.graphics.painter.BitmapPainter(img.toComposeImageBitmap())
+                } else null
+            }.getOrNull()
+        } ?: fallbackIcon
         notifyTray = { title, body ->
             runCatching {
                 trayState.sendNotification(androidx.compose.ui.window.Notification(title, body))
@@ -257,7 +268,7 @@ fun main() {
         }
         Tray(
             state = trayState,
-            icon = rememberVectorPainter(Icons.Filled.AutoAwesome),
+            icon = appIcon,
             tooltip = "Nami next (${DesktopHotkey.label()})",
             onAction = { DesktopApp.toggle() },
             menu = {
@@ -269,6 +280,7 @@ fun main() {
             onCloseRequest = ::exitApplication,
             state = state,
             title = "Nami next",
+            icon = appIcon,
             visible = DesktopApp.visible,
             onPreviewKeyEvent = { e ->
                 if (e.type == KeyEventType.KeyDown && e.key == Key.Escape) DesktopBack.back() else false

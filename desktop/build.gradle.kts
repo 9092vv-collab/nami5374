@@ -47,6 +47,7 @@ compose.desktop {
                 perUserInstall = true
                 upgradeUuid = "6f1c2b7e-3f7a-4d0e-9a51-2d8c0c5e7a10"
                 menuGroup = "Nami next"
+                iconFile.set(project.file("src/main/resources/app_icon.ico"))
             }
         }
     }
